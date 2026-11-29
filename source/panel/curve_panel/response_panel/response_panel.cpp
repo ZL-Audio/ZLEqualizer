@@ -50,9 +50,9 @@ namespace zlpanel {
         dragger_panel_.addChildComponent(solo_panel_);
         solo_panel_.setAlwaysOnTop(true);
         dragger_panel_.getFloatPopPanel().setAlwaysOnTop(true);
-        dragger_panel_.getFloatPopPanel().toFront(true);
+        dragger_panel_.getFloatPopPanel().toFront(false);
         dragger_panel_.getRightClickPanel().setAlwaysOnTop(true);
-        dragger_panel_.getRightClickPanel().toFront(true);
+        dragger_panel_.getRightClickPanel().toFront(false);
         setInterceptsMouseClicks(false, true);
     }
 

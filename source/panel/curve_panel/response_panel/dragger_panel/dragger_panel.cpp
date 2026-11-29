@@ -155,7 +155,7 @@ namespace zlpanel {
             }
         }
         if (const auto band = base_.getSelectedBand(); band < zlp::kBandNum) {
-            draggers_[band].toFront(true);
+            draggers_[band].toFront(false);
             target_dragger_.setVisible(is_dynamic_on_[band]);
             side_dragger_.setVisible(is_dynamic_on_[band]);
 

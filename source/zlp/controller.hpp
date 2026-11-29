@@ -265,6 +265,10 @@ namespace zlp {
             to_update_.signal();
         }
 
+        bool getLoudnessMatchON() const {
+            return loudness_matcher_on_.load(std::memory_order::relaxed);
+        }
+
         double getLUFSMatcherDiff() const {
             return loudness_matcher_.getDiff();
         }

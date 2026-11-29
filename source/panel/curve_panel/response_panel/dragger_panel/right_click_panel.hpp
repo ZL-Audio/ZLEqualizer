@@ -34,22 +34,6 @@ namespace zlpanel {
         void setSafeArea(juce::Rectangle<float> area);
 
     private:
-        static constexpr std::array kIDs{
-            zlp::PFilterStatus::kID,
-            zlp::PFilterType::kID,
-            zlp::POrder::kID, zlp::PLRMode::kID,
-            zlp::PFreq::kID,
-            zlp::PGain::kID, zlp::PTargetGain::kID,
-            zlp::PQ::kID,
-            zlp::PDynamicON::kID, zlp::PDynamicLearn::kID,
-            zlp::PDynamicBypass::kID, zlp::PDynamicRelative::kID,
-            zlp::PSideSwap::kID,
-            zlp::PSideLink::kID,
-            zlp::PThreshold::kID, zlp::PKneeW::kID, zlp::PAttack::kID, zlp::PRelease::kID,
-            zlp::PSideFilterType::kID, zlp::PSideOrder::kID,
-            zlp::PSideFreq::kID, zlp::PSideQ::kID
-        };
-
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
         juce::SelectedItemSet<size_t>& items_set_;

@@ -65,7 +65,11 @@ namespace zlpanel::freq_note {
 
         int octave;
         try {
-            octave = std::stoi(octave_part);
+            std::size_t consumed = 0;
+            octave = std::stoi(octave_part, &consumed);
+            if (consumed != octave_part.size()) {
+                return std::nullopt;
+            }
         }
         catch (const std::invalid_argument&) {
             return std::nullopt;

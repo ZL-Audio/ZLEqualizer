@@ -9,12 +9,42 @@
 
 #pragma once
 
+#include <array>
 #include <cmath>
 
 #include "../../PluginProcessor.hpp"
 #include "juce_parameter_value.hpp"
 
 namespace zlpanel::band_helper {
+    inline constexpr std::array kBandTransferParamIDs{
+        zlp::PFilterStatus::kID,
+        zlp::PFilterType::kID,
+        zlp::POrder::kID,
+        zlp::PLRMode::kID,
+        zlp::PFreq::kID,
+        zlp::PGain::kID,
+        zlp::PTargetGain::kID,
+        zlp::PQ::kID,
+        zlp::PPassScaleON::kID,
+        zlp::PPassScaleV::kID,
+        zlp::PDynamicON::kID,
+        zlp::PDynamicLearn::kID,
+        zlp::PDynamicBypass::kID,
+        zlp::PDynamicRelative::kID,
+        zlp::PSideSwap::kID,
+        zlp::PSideLink::kID,
+        zlp::PThreshold::kID,
+        zlp::PKneeW::kID,
+        zlp::PAttack::kID,
+        zlp::PRelease::kID,
+        zlp::PDynamicRMSLength::kID,
+        zlp::PDynamicRMSMix::kID,
+        zlp::PDynamicSmooth::kID,
+        zlp::PSideFilterType::kID,
+        zlp::PSideOrder::kID,
+        zlp::PSideFreq::kID,
+        zlp::PSideQ::kID
+    };
     inline zldsp::filter::FilterType getInitialFilterType(const float frequency, const float gain_portion = 0.f) {
         if (frequency < 20.f && std::abs(gain_portion) < .2f) {
             return zldsp::filter::FilterType::kHighPass;
@@ -104,6 +134,21 @@ namespace zlpanel::band_helper {
             items_set.deselectAll();
         } else {
             turnOffBand(p, band);
+        }
+    }
+
+    inline void applyBandFromValueTree(PluginProcessor& p, const size_t band, const juce::ValueTree& filter) {
+        const auto band_s = std::to_string(band);
+        for (const auto& para_id : kBandTransferParamIDs) {
+            auto* para = p.parameters_.getParameter(para_id + band_s);
+            if (para == nullptr) {
+                continue;
+            }
+            if (filter.hasProperty(para_id)) {
+                updateValue(para, para->getValueForText(filter.getProperty(para_id)));
+            } else {
+                updateValue(para, para->getDefaultValue());
+            }
         }
     }
 

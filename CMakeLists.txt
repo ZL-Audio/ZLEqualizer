@@ -48,6 +48,16 @@ if (NOT DEFINED ZL_JUCE_COPY_PLUGIN)
     set(ZL_JUCE_COPY_PLUGIN TRUE)
 endif ()
 
+if (NOT DEFINED ZL_ACCESSIBILITY)
+    set(ZL_ACCESSIBILITY ON)
+endif ()
+if (ZL_ACCESSIBILITY)
+    set(ZL_EDITOR_WANTS_KEYBOARD_FOCUS TRUE)
+else ()
+    set(ZL_EDITOR_WANTS_KEYBOARD_FOCUS FALSE)
+endif ()
+message(STATUS "Accessibility support is ${ZL_ACCESSIBILITY}")
+
 if (NOT DEFINED ZL_EQ_BAND_NUM)
     message(STATUS "Compiling with default band number: 24")
     add_definitions(-DZL_EQ_BAND_NUM=24)
@@ -123,6 +133,7 @@ juce_add_plugin("${PROJECT_NAME}"
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS ${ZL_EDITOR_WANTS_KEYBOARD_FOCUS}
 
         AU_MAIN_TYPE kAudioUnitType_Effect
         VST3_CATEGORIES EQ
@@ -166,6 +177,9 @@ include(SharedCodeDefaults)
 # If you want to appease the CMake gods and avoid globs, manually add files like so:
 # set(SourceFiles Source/PluginEditor.h Source/PluginProcessor.h Source/PluginEditor.cpp Source/PluginProcessor.cpp)
 file(GLOB_RECURSE SourceFiles CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/source/*.hpp")
+if (NOT ZL_ACCESSIBILITY)
+    list(FILTER SourceFiles EXCLUDE REGEX "/source/accessibility/")
+endif ()
 target_sources(SharedCode INTERFACE ${SourceFiles})
 
 # Adds a BinaryData target for embedding assets into the binary
@@ -198,6 +212,7 @@ target_compile_definitions(SharedCode
         PRODUCT_NAME_WITHOUT_VERSION="${PRODUCT_NAME}"
         #        JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1
         JUCE_SILENCE_XCODE_15_LINKER_WARNING=1
+        ZL_ACCESSIBILITY=$<BOOL:${ZL_ACCESSIBILITY}>
 )
 
 # Link to any other modules you added (with juce_add_module) here!

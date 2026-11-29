@@ -13,6 +13,9 @@
 
 #include "PluginProcessor.hpp"
 
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+#include "accessibility/accessible_layer.hpp"
+#endif
 #include "panel/main_panel.hpp"
 #include "gui/gui.hpp"
 #include "state/state.hpp"
@@ -21,7 +24,11 @@
 class PluginEditor final : public juce::AudioProcessorEditor,
                            private juce::MultiTimer,
                            private juce::ValueTree::Listener,
-                           private juce::AsyncUpdater {
+                           private juce::AsyncUpdater
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+                           , private juce::KeyListener
+#endif
+{
 public:
     explicit PluginEditor(PluginProcessor& p);
 
@@ -38,6 +45,10 @@ public:
 
     void minimisationStateChanged(bool isNowMinimised) override;
 
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    bool keyPressed(const juce::KeyPress& key) override;
+#endif
+
     int getControlParameterIndex(Component& c) override;
 
     void mouseDown(const juce::MouseEvent& event) override;
@@ -51,19 +62,40 @@ private:
 
     zlgui::UIState base_;
     zlpanel::MainPanel main_panel_;
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    zlaccessibility::AccessibleOverlayHost accessible_overlay_host_;
+    zlaccessibility::AccessibleLayer accessible_layer_;
+#endif
 
     std::unique_ptr<juce::VBlankAttachment> vblank_;
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    juce::Component::SafePointer<juce::Component> host_focus_wrapper_;
+#endif
 
     static constexpr int kVisibilityTimer = 0;
     static constexpr int kPropertySaveTimer = 1;
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    static constexpr int kAccessibilitySyncTimer = 2;
+#endif
 
     static constexpr int kPropertySaveDelayMS = 1000;
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    static constexpr int kAccessibilitySyncIntervalMS = 100;
+#endif
 
     void timerCallback(int timer_id) override;
 
     void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier& property) override;
 
     void handleAsyncUpdate() override;
+
+#if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    bool keyPressed(const juce::KeyPress& key, juce::Component* originating_component) override;
+
+    bool handleEntryTabKey(const juce::KeyPress& key);
+
+    void updateHostFocusWrapper();
+#endif
 
     void updateIsShowing();
 

@@ -137,7 +137,7 @@ namespace zlpanel {
         }
         const auto band1_s = std::to_string(band1);
         const auto band2_s = std::to_string(band2);
-        for (auto& ID : kIDs) {
+        for (auto& ID : band_helper::kBandTransferParamIDs) {
             if (ID != zlp::PLRMode::kID) {
                 auto* para1 = p_ref_.parameters_.getParameter(ID + band1_s);
                 auto* para2 = p_ref_.parameters_.getParameter(ID + band2_s);
@@ -177,7 +177,7 @@ namespace zlpanel {
             i += 1;
             const auto band_s = std::to_string(band);
 
-            for (auto& para_ID : kIDs) {
+            for (auto& para_ID : band_helper::kBandTransferParamIDs) {
                 const auto* para = p_ref_.parameters_.getParameter(para_ID + band_s);
                 filter.setProperty(para_ID,
                                    para->getCurrentValueAsText(),
@@ -202,13 +202,7 @@ namespace zlpanel {
             const size_t band = band_helper::findOffBand(p_ref_);
             if (band == zlp::kBandNum) { return; }
 
-            const auto band_s = std::to_string(band);
-            for (auto& para_ID : kIDs) {
-                if (filter.hasProperty(para_ID)) {
-                    auto* para = p_ref_.parameters_.getParameter(para_ID + band_s);
-                    updateValue(para, para->getValueForText(filter.getProperty(para_ID)));
-                }
-            }
+            band_helper::applyBandFromValueTree(p_ref_, band, filter);
             base_.getSelectedBandSet().addToSelection(band);
             base_.setSelectedBand(band);
         }

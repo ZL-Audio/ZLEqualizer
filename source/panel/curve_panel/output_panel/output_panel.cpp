@@ -90,7 +90,7 @@ namespace zlpanel {
         lm_button_.getButton().onClick = [this]() {
             if (lm_button_.getToggleState()) {
                 p_ref_.getController().setLoudnessMatchON(true);
-            } else {
+            } else if (p_ref_.getController().getLoudnessMatchON()) {
                 p_ref_.getController().setLoudnessMatchON(false);
                 const auto c_diff = static_cast<float>(p_ref_.getController().getLUFSMatcherDiff());
                 auto* output_gain_para = p_ref_.parameters_.getParameter(zlp::POutputGain::kID);
@@ -197,6 +197,10 @@ namespace zlpanel {
 
     void OutputPanel::repaintCallBackSlow() {
         updater_.updateComponents();
+        const auto lm_on = p_ref_.getController().getLoudnessMatchON();
+        if (lm_button_.getToggleState() != lm_on) {
+            lm_button_.getButton().setToggleState(lm_on, juce::dontSendNotification);
+        }
     }
 
     void OutputPanel::valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier& property) {
