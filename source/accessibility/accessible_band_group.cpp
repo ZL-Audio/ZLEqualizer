@@ -211,14 +211,17 @@ namespace zlaccessibility {
                 return;
             }
             if (!dyn_auto_button_.getToggleState()) {
-                auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + band_suffix_);
-                zlpanel::updateValue(
-                    th_para,
-                    th_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedThreshold(band_index_))));
-                auto* knee_para = p_ref_.parameters_.getParameter(zlp::PKneeW::kID + band_suffix_);
-                zlpanel::updateValue(
-                    knee_para,
-                    knee_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedKnee(band_index_))));
+                const auto learned_th = p_ref_.getController().getLearnedThreshold(band_index_);
+                if (std::isfinite(learned_th)) {
+                    auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + band_suffix_);
+                    zlpanel::updateValue(
+                        th_para,
+                        th_para->convertTo0to1(static_cast<float>(learned_th)));
+                    auto* knee_para = p_ref_.parameters_.getParameter(zlp::PKneeW::kID + band_suffix_);
+                    zlpanel::updateValue(
+                        knee_para,
+                        knee_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedKnee(band_index_))));
+                }
             } else {
                 auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + band_suffix_);
                 zlpanel::updateValue(th_para, th_para->getDefaultValue());

@@ -490,7 +490,7 @@ namespace zlp {
                     if (c_dynamic_th_learn_[i]) {
                         histograms_[i].reset();
                         slow_histograms_[i].reset();
-                        learned_thresholds_[i].store(-40.0, std::memory_order::relaxed);
+                        learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
                     }
                 }
                 if (c_dynamic_th_learn_[i] != dynamic_th_learn_[i].load(std::memory_order::relaxed)) {
@@ -498,9 +498,8 @@ namespace zlp {
                     if (c_dynamic_th_learn_[i]) {
                         histograms_[i].reset();
                         slow_histograms_[i].reset();
-                        learned_thresholds_[i].store(-40.0, std::memory_order::relaxed);
+                        learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
                     }
-                    hist_results_[1] = 0.0;
                 }
                 if (c_dynamic_th_learn_[i]) {
                     c_dynamic_threshold_[i] = dynamic_threshold_[i].load(std::memory_order::relaxed) + 40.0;
@@ -927,41 +926,49 @@ namespace zlp {
                     side_current_loudness += side_sum_sqr / static_cast<double>(num_samples);
                 }
                 side_current_loudness = zldsp::chore::squareGainToDecibels(side_current_loudness);
-                // update histograms
-                slow_histograms_[i].setDecay(std::pow(slow_hist_unit_decay_, static_cast<double>(num_samples)));
-                slow_histograms_[i].push(side_current_loudness - side_total_loudness);
-                slow_histograms_[i].getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
-                learned_thresholds_[i].store(hist_results_[1],
-                                             std::memory_order::relaxed);
-                learned_knees_[i].store(std::max(0.5 * (hist_results_[2] - hist_results_[0]), 2.0),
-                                        std::memory_order::relaxed);
+                constexpr double kMinLearnDB = -80.0;
+                const auto learn_loudness = side_current_loudness - side_total_loudness;
+                if (std::isfinite(side_current_loudness)
+                    && std::isfinite(side_total_loudness)
+                    && (!c_dynamic_th_relative_[i] || side_total_loudness > kMinLearnDB)
+                    && learn_loudness > kMinLearnDB
+                    && side_current_loudness > -120.0) {
+                    // update histograms
+                    slow_histograms_[i].setDecay(std::pow(slow_hist_unit_decay_, static_cast<double>(num_samples)));
+                    slow_histograms_[i].push(learn_loudness);
+                    slow_histograms_[i].getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
+                    learned_knees_[i].store(std::max(0.5 * (hist_results_[2] - hist_results_[0]), 2.0),
+                                            std::memory_order::relaxed);
+                    learned_thresholds_[i].store(hist_results_[1],
+                                                 std::memory_order::release);
 
-                histograms_[i].setDecay(std::pow(hist_unit_decay_, static_cast<double>(num_samples)));
-                histograms_[i].push(side_current_loudness - side_total_loudness);
-                histograms_[i].getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
-                dynamic_side_handlers_[i].setKnee<false>(
-                    std::max(0.5 * (hist_results_[2] - hist_results_[0]), 5.0));
-            } else if (c_editor_on_) {
-                double side_current_loudness = 0.0;
-                for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
-                    const auto side_sum_sqr = zldsp::vector::sum_sqr(side_copy_pointers_[chan], num_samples);
-                    side_current_loudness += side_sum_sqr / static_cast<double>(num_samples);
+                    histograms_[i].setDecay(std::pow(hist_unit_decay_, static_cast<double>(num_samples)));
+                    histograms_[i].push(learn_loudness);
+                    histograms_[i].getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
+                    dynamic_side_handlers_[i].setKnee<false>(
+                        std::max(0.5 * (hist_results_[2] - hist_results_[0]), 5.0));
+                    if (c_dynamic_th_relative_[i]) {
+                        dynamic_side_handlers_[i].setThreshold(
+                            hist_results_[1] + side_total_loudness + c_dynamic_threshold_[i]);
+                    } else {
+                        dynamic_side_handlers_[i].setThreshold(
+                            hist_results_[1] + c_dynamic_threshold_[i]);
+                    }
                 }
-                side_current_loudness = zldsp::chore::squareGainToDecibels(side_current_loudness);
-                dynamic_side_loudness_display_[i].store(side_current_loudness, std::memory_order::relaxed);
-            }
-            // update actual threshold if required
-            if (c_dynamic_th_learn_[i]) {
+            } else {
+                if (c_editor_on_) {
+                    double side_current_loudness = 0.0;
+                    for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
+                        const auto side_sum_sqr = zldsp::vector::sum_sqr(side_copy_pointers_[chan], num_samples);
+                        side_current_loudness += side_sum_sqr / static_cast<double>(num_samples);
+                    }
+                    side_current_loudness = zldsp::chore::squareGainToDecibels(side_current_loudness);
+                    dynamic_side_loudness_display_[i].store(side_current_loudness, std::memory_order::relaxed);
+                }
                 if (c_dynamic_th_relative_[i]) {
                     dynamic_side_handlers_[i].setThreshold(
-                        hist_results_[1] + side_total_loudness + c_dynamic_threshold_[i]);
-                } else {
-                    dynamic_side_handlers_[i].setThreshold(
-                        hist_results_[1] + c_dynamic_threshold_[i]);
-                }
-            } else if (c_dynamic_th_relative_[i]) {
-                dynamic_side_handlers_[i].setThreshold(
                         side_total_loudness + c_dynamic_threshold_[i]);
+                }
             }
         }
         // process the actual filter

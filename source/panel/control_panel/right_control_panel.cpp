@@ -8,6 +8,7 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "right_control_panel.hpp"
+#include <cmath>
 #include "../helper/combobox_helper.hpp"
 #include "BinaryData.h"
 
@@ -304,12 +305,15 @@ namespace zlpanel {
     void RightControlPanel::turnOnOffAuto() {
         const auto band = base_.getSelectedBand();
         if (!auto_button_.getButton().getToggleState()) {
-            auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + std::to_string(band));
-            updateValue(th_para,
-                        th_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedThreshold(band))));
-            auto* knee_para = p_ref_.parameters_.getParameter(zlp::PKneeW::kID + std::to_string(band));
-            updateValue(knee_para,
-                        knee_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedKnee(band))));
+            const auto learned_th = p_ref_.getController().getLearnedThreshold(band);
+            if (std::isfinite(learned_th)) {
+                auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + std::to_string(band));
+                updateValue(th_para,
+                            th_para->convertTo0to1(static_cast<float>(learned_th)));
+                auto* knee_para = p_ref_.parameters_.getParameter(zlp::PKneeW::kID + std::to_string(band));
+                updateValue(knee_para,
+                            knee_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedKnee(band))));
+            }
         } else {
             auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + std::to_string(band));
             updateValue(th_para, th_para->getDefaultValue());

@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <limits>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
@@ -110,7 +112,10 @@ namespace zlp {
         }
 
         void setDynamicRelative(const size_t idx, const bool is_relative) {
-            dynamic_th_relative_[idx].store(is_relative, std::memory_order::relaxed);
+            if (dynamic_th_relative_[idx].exchange(is_relative, std::memory_order::relaxed) != is_relative
+                && dynamic_th_learn_[idx].load(std::memory_order::relaxed)) {
+                learned_thresholds_[idx].store(kUnlearnedThreshold, std::memory_order::relaxed);
+            }
             dynamic_th_update_[idx].signal();
             to_update_.signal();
         }
@@ -121,6 +126,9 @@ namespace zlp {
         }
 
         void setDynamicLearn(const size_t idx, const bool is_learn) {
+            if (is_learn) {
+                learned_thresholds_[idx].store(kUnlearnedThreshold, std::memory_order::relaxed);
+            }
             dynamic_th_learn_[idx].store(is_learn, std::memory_order::relaxed);
             dynamic_th_update_[idx].signal();
             to_update_.signal();
@@ -196,7 +204,7 @@ namespace zlp {
         }
 
         double getLearnedThreshold(const size_t idx) const {
-            return learned_thresholds_[idx].load(std::memory_order::relaxed);
+            return learned_thresholds_[idx].load(std::memory_order::acquire);
         }
 
         double getLearnedKnee(const size_t idx) const {
@@ -421,7 +429,9 @@ namespace zlp {
             = make_array_of<zldsp::histogram::Histogram<double>, kBandNum>(-80.0, 0.0, static_cast<size_t>(80));
         std::array<zldsp::histogram::Histogram<double>, kBandNum> slow_histograms_
             = make_array_of<zldsp::histogram::Histogram<double>, kBandNum>(-80.0, 0.0, static_cast<size_t>(80));
-        std::array<std::atomic<double>, kBandNum> learned_thresholds_{};
+        static constexpr double kUnlearnedThreshold = std::numeric_limits<double>::quiet_NaN();
+        std::array<std::atomic<double>, kBandNum> learned_thresholds_
+            = make_array_of<std::atomic<double>, kBandNum>(kUnlearnedThreshold);
         std::array<std::atomic<double>, kBandNum> learned_knees_{};
         // array to hold dynamic gains
         std::array<std::atomic<double>, kBandNum> current_gains_{};
