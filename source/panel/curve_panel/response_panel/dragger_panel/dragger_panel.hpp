@@ -126,7 +126,7 @@ namespace zlpanel {
         bool solo_gain_drag_active_{false};
         bool exit_solo_on_mouse_up_{false};
 
-        zlgui::slider::SnappingSlider q_slider_;
+        zlgui::slider::SnappingSlider<true> q_slider_;
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> q_attachment_;
 
         size_t slope_attach_band_{zlp::kBandNum};
@@ -135,7 +135,7 @@ namespace zlpanel {
         float c_ftype_idx_{-1.f};
         std::atomic<float>* side_ftype_idx_ref_{};
         float c_side_ftype_idx_{-1.f};
-        zlgui::slider::SnappingSlider slope_slider_;
+        zlgui::slider::SnappingSlider<true> slope_slider_;
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> slope_attachment_;
 
         juce::LassoComponent<size_t> lasso_component_;

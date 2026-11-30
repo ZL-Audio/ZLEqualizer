@@ -150,8 +150,14 @@ namespace zlpanel {
             return;
         }
         if (event.mods.isCommandDown()) {
+            if (slope_attachment_) {
+                slope_attachment_->updateComponent();
+            }
             slope_slider_.mouseWheelMove(event, wheel);
         } else {
+            if (q_attachment_) {
+                q_attachment_->updateComponent();
+            }
             q_slider_.mouseWheelMove(event, wheel);
         }
     }

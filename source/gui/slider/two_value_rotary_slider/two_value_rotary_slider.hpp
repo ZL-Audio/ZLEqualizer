@@ -574,7 +574,7 @@ namespace zlgui::slider {
         Background background_;
         Display display_;
 
-        SnappingSlider slider1_, slider2_;
+        SnappingSlider<> slider1_, slider2_;
 
         label::NameLookAndFeel label_look_and_feel_, label_look_and_feel1_, label_look_and_feel2_;
         label::NameLookAndFeel text_box_laf_;

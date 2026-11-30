@@ -432,7 +432,7 @@ namespace zlgui::slider {
             slider_.mouseWheelMove(event, wheel);
         }
 
-        inline SnappingSlider& getSlider() { return slider_; }
+        inline SnappingSlider<>& getSlider() { return slider_; }
 
         inline void setEditable(const bool x) {
             setAlpha(x ? 1.f : .5f);
@@ -468,7 +468,7 @@ namespace zlgui::slider {
         Background background_;
         Display display_;
 
-        SnappingSlider slider_;
+        SnappingSlider<> slider_;
 
         label::NameLookAndFeel name_look_and_feel_, text_look_and_feel_;
         juce::Label label_, text_;

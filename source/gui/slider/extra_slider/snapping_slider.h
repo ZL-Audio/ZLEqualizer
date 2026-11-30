@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace zlgui::slider {
+    template <bool kAllowWheelWhileMouseDown = false>
     class SnappingSlider final : public juce::Slider {
     public:
         explicit SnappingSlider(UIBase& base, const juce::String& name = "") : juce::Slider(name), base_(base) {
@@ -32,7 +33,10 @@ namespace zlgui::slider {
         }
 
         void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& w) override {
-            if (!isScrollWheelEnabled() || event.mods.isAnyMouseButtonDown()) { return; }
+            if (!isScrollWheelEnabled()) { return; }
+            if constexpr (!kAllowWheelWhileMouseDown) {
+                if (event.mods.isAnyMouseButtonDown()) { return; }
+            }
             // avoid duplicate mousewheel events
             if (event.eventTime == last_wheel_time_) { return; }
             last_wheel_time_ = event.eventTime;

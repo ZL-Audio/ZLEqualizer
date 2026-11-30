@@ -49,10 +49,10 @@ namespace zlpanel {
 
         bool is_over_{false};
 
-        zlgui::slider::SnappingSlider gain_slider_;
+        zlgui::slider::SnappingSlider<> gain_slider_;
         zlgui::attachment::SliderAttachment<true> gain_attach_;
 
-        zlgui::slider::SnappingSlider scale_slider_;
+        zlgui::slider::SnappingSlider<> scale_slider_;
         zlgui::attachment::SliderAttachment<true> scale_attach_;
 
         void checkUpdate();
