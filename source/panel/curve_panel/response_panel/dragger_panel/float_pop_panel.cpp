@@ -11,6 +11,21 @@
 #include "BinaryData.h"
 
 namespace zlpanel {
+    namespace {
+        class HalfHeightSpacerItem final : public juce::PopupMenu::CustomComponent {
+        public:
+            HalfHeightSpacerItem() :
+                CustomComponent(false) {
+                setInterceptsMouseClicks(false, false);
+            }
+
+            void getIdealSize(int& ideal_width, int& ideal_height) override {
+                getLookAndFeel().getIdealPopupMenuItemSize("", false, 0, ideal_width, ideal_height);
+                ideal_height /= 2;
+            }
+        };
+    }
+
     FloatPopPanel::FloatPopPanel(PluginProcessor& p, zlgui::UIState& base,
                                  const multilingual::TooltipHelper& tooltip_helper) :
         p_ref_(p), base_(base), updater_(),
@@ -105,8 +120,27 @@ namespace zlpanel {
             }
         };
 
+        if (auto* ftype_menu = ftype_box_.getBox().getRootMenu(); ftype_menu != nullptr) {
+            juce::PopupMenu aligned_menu;
+            juce::PopupMenu::Item top_spacer;
+            top_spacer.isSeparator = true;
+            top_spacer.isEnabled = false;
+            top_spacer.customComponent = new HalfHeightSpacerItem();
+            aligned_menu.addItem(std::move(top_spacer));
+
+            for (juce::PopupMenu::MenuItemIterator it(*ftype_menu, true); it.next();) {
+                auto item = std::move(it.getItem());
+                if (item.itemID == 1 || item.itemID == 3 || item.itemID == 5
+                    || item.itemID == 7 || item.itemID == 9) {
+                    item.shouldBreakAfter = true;
+                }
+                aligned_menu.addItem(std::move(item));
+            }
+            *ftype_menu = std::move(aligned_menu);
+        }
+
         const auto popup_option1 = juce::PopupMenu::Options().withPreferredPopupDirection(
-            juce::PopupMenu::Options::PopupDirection::upwards).withMinimumNumColumns(9);
+            juce::PopupMenu::Options::PopupDirection::upwards);
         ftype_box_.getLAF().setOption(popup_option1);
         addAndMakeVisible(ftype_box_);
 
