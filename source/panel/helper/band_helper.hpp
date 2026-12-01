@@ -45,6 +45,7 @@ namespace zlpanel::band_helper {
         zlp::PSideFreq::kID,
         zlp::PSideQ::kID
     };
+
     inline zldsp::filter::FilterType getInitialFilterType(const float frequency, const float gain_portion = 0.f) {
         if (frequency < 20.f && std::abs(gain_portion) < .2f) {
             return zldsp::filter::FilterType::kHighPass;
@@ -152,7 +153,8 @@ namespace zlpanel::band_helper {
         }
     }
 
-    inline void turnOnOffDynamic(PluginProcessor& p, const size_t c_band, const bool dynamic_on, const float eq_max_db) {
+    inline void turnOnOffDynamic(PluginProcessor& p, const size_t c_band, const bool dynamic_on,
+                                 const float eq_max_db) {
         const auto band_s = std::to_string(c_band);
 
         if (dynamic_on) {
@@ -160,7 +162,7 @@ namespace zlpanel::band_helper {
             auto* target_gain_para = p.parameters_.getParameter(zlp::PTargetGain::kID + band_s);
             updateValue(target_gain_para,
                         target_gain_para->convertTo0to1(
-                            gain > 0.f ? gain - eq_max_db * .33f : gain + eq_max_db * .33f));
+                            gain >= -eq_max_db * 0.1f ? gain - eq_max_db * .3333f : gain + eq_max_db * .3333f));
         }
 
         updateValue(p.parameters_.getParameter(zlp::PDynamicBypass::kID + band_s),
