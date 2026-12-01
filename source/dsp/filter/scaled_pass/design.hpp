@@ -13,6 +13,7 @@
 #include <functional>
 #include "coeff.hpp"
 
+#if ZL_ENABLE_FILTER_SCALED_PASS
 namespace zldsp::filter::scaled_pass {
     struct Coverage {
         double min_cutoff{10.0}, max_cutoff{160000.0};
@@ -161,24 +162,76 @@ namespace zldsp::filter::scaled_pass {
         };
 
         /**
-         * calculate the tail section count, with a minimum of one
+         * calculate the tail section count in O(1) without std::sort or large arrays (real-time & NaN safe)
          * @param sample_rate a finite, positive sample rate in Hz
          * @param hp whether the filter is a high-pass filter
          * @param coverage valid response coverage requiring at most Coefficients::kMaxTail sections
          */
-        inline size_t getTailCount(const double sample_rate, const bool hp, const Coverage& coverage) {
+        inline size_t getTailCount(const double sample_rate, const bool hp, const Coverage& coverage,
+                                   const ivantsov::Field warp = {}) {
             const auto high = coverage.max_frequency > 0.0 ? coverage.max_frequency : sample_rate * 0.5;
             const auto f = hp ? coverage.min_frequency : high;
             const auto cutoff = hp ? coverage.max_cutoff : coverage.min_cutoff;
-            const auto w = ivantsov::getWrappingW2(cutoff / sample_rate);
-            const auto cot = 1.0 / std::tan(pi * f / sample_rate);
-            const auto t = ivantsov::kSigmaSq + pi * pi * cot * cot;
-            const auto digital_y = std::sqrt(hp ? t / w : w / t);
+            const auto c2 = (!hp && coverage.max_frequency <= 0.0)
+                ? 0.0 : 1.0 / (std::tan(pi * f / sample_rate) * std::tan(pi * f / sample_rate));
+            const auto base_end = ivantsov::baseMapAt(cutoff / sample_rate, hp);
+            const auto digital_y = std::sqrt(hp ? (c2 + base_end.s0) / base_end.r0
+                                                : base_end.r0 / (c2 + base_end.s0));
             const auto analog_y = hp ? cutoff / f : f / cutoff;
             const auto tolerance = std::expm1(coverage.tail_error * kLn10 / 10.0);
-            const auto count = std::ceil(0.5 + std::log2(std::max(digital_y, analog_y)
-                / std::sqrt(tolerance)) / coverage.spacing);
-            return static_cast<size_t>(std::max(1.0, count));
+            const auto count = [&](const double y) {
+                return std::max(1.0, std::ceil(0.5 + std::log2(std::max(y, analog_y)
+                    / std::sqrt(tolerance)) / coverage.spacing));
+            };
+            auto required = count(digital_y);
+            if (!warp.empty()) {
+                // bound warp over 16 geometric cutoff intervals
+                const auto lo = coverage.min_cutoff / sample_rate;
+                const auto hi = coverage.max_cutoff / sample_rate;
+                if (lo > 0.0 && hi >= lo) {
+                    constexpr size_t kSteps = 16;
+                    const auto ratio = hi > lo ? std::pow(hi / lo, 1.0 / static_cast<double>(kSteps)) : 1.0;
+                    double x1 = lo;
+                    auto b1 = ivantsov::baseMapAt(x1, hp);
+                    double u1 = ivantsov::frequencyCoord(x1);
+                    double max_sq = digital_y * digital_y;
+                    for (size_t step_idx = 0; step_idx < kSteps; ++step_idx) {
+                        // rounding the geometric ratio can reach hi early
+                        const double x2 = (step_idx + 1 == kSteps) ? hi : std::min(hi, x1 * ratio);
+                        const auto b2 = ivantsov::baseMapAt(x2, hp);
+                        const double u2 = ivantsov::frequencyCoord(x2);
+                        const double t2_max = ivantsov::frequencyTerm(std::clamp(0.5, x1, x2));
+                        const double e1 = warp.k + warp.b * (2.0 * u1 - 1.0);
+                        const double e2 = warp.k + warp.b * (2.0 * u2 - 1.0);
+                        const double pw_min = std::max(1e-6, 1.0 + t2_max * std::min({0.0, e1, e2}));
+                        const double pw_max = 1.0 + t2_max * std::max({0.0, e1, e2});
+                        const double r_lo = b2.r0, r_hi = b1.r0;
+                        const double s_lo = b2.s0, s_hi = b1.s0;
+                        const double d_lo = r_lo - s_hi, d_hi = r_hi - s_lo;
+                        const double eps_lo = 1e-6 * r_lo * s_lo, eps_hi = 1e-6 * r_hi * s_hi;
+                        const double rad_lo = std::sqrt(d_lo * d_lo + eps_lo);
+                        const double rad_hi = std::sqrt(d_hi * d_hi + eps_hi);
+                        const double dp_lo = d_lo >= 0.0 ? 0.5 * (d_lo + rad_lo) : (0.5 * eps_lo) / (rad_lo - d_lo);
+                        const double dp_hi = d_hi >= 0.0 ? 0.5 * (d_hi + rad_hi) : (0.5 * eps_hi) / (rad_hi - d_hi);
+                        for (const double pw : {pw_min, pw_max}) {
+                            const double r_lo_p = pw <= 1.0 ? (r_lo * pw + dp_lo * (1.0 - pw)) : r_lo;
+                            const double r_hi_p = pw <= 1.0 ? (r_hi * pw + dp_hi * (1.0 - pw))
+                                                            : (r_hi + std::min(r_hi, s_hi) * (pw - 1.0));
+                            const double s_lo_p = s_lo * pw;
+                            const double s_hi_p = s_hi * pw;
+                            const double interval_sq = hp
+                                ? (c2 + s_hi_p) / std::max(1e-30, r_lo_p)
+                                : r_hi_p / std::max(1e-30, c2 + s_lo_p);
+                            max_sq = std::max(max_sq, interval_sq);
+                        }
+                        x1 = x2;
+                        b1 = b2;
+                        u1 = u2;
+                    }
+                    required = std::max(required, count(std::sqrt(max_sq)));
+                }
+            }
+            return static_cast<size_t>(std::min(required, static_cast<double>(Coefficients::kMaxTail + 1)));
         }
     }
 
@@ -216,7 +269,8 @@ namespace zldsp::filter::scaled_pass {
             const auto plan_changed = !plan_.ready || order != plan_.order ||
                 !same(sample_rate, sample_rate_) || type != type_;
             if (plan_changed) {
-                const auto count = detail::getTailCount(sample_rate, hp, coverage_);
+                const auto count = detail::getTailCount(sample_rate, hp, coverage_, Backend<Coeff>::warp(hp));
+                if (count > Coefficients::kMaxTail) { return false; }
                 plan_.prepare(order, count, coverage_.spacing);
                 updateGroups();
             }
@@ -224,7 +278,7 @@ namespace zldsp::filter::scaled_pass {
             const auto scale_changed = plan_changed || !same(scale, scale_.scale);
             if (scale_changed) { scale_.update(plan_, scale); }
             if (frequency_changed) {
-                context_ = Backend<Coeff>::getContext(frequency / sample_rate);
+                context_ = Backend<Coeff>::getContext(frequency / sample_rate, hp);
                 for (size_t i = 0; i < plan_.tail_count; ++i) {
                     denominators_[i] = Backend<Coeff>::getFactor(context_, hp, plan_.nodes[i], plan_.roots[i]);
                 }
@@ -308,3 +362,4 @@ namespace zldsp::filter::scaled_pass {
         }
     };
 }
+#endif

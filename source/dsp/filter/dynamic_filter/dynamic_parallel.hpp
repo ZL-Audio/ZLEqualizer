@@ -14,7 +14,7 @@
 
 namespace zldsp::filter {
     /**
-     * a dynamic IIR filter which processes audio on the real-time thread
+     * a dynamic parallel IIR filter which processes audio on the real-time thread
      * @tparam FloatType the float type of input audio buffer
      * @tparam kFilterSize the number of cascading filters
      */
@@ -52,12 +52,15 @@ namespace zldsp::filter {
                         this->filter_.template setGain<true>(this->handler_.getBaseGain());
                         this->filter_.updateCoeffs();
                     }
-                    // make sure that freq & q are update to date
+                    // make sure that freq, q, and dynamic cache are up to date
                     if (this->filter_.isFreqQSmoothing()) {
                         this->filter_.skipSmooth();
                         this->filter_.updateCoeffs();
+                        this->filter_.cacheDynPara();
+                    } else {
+                        this->filter_.ensureDynCache();
                     }
-                    // calculate portion using SIMD
+                    // calculate sidechain envelope portion
                     this->handler_.process(side_buffer, num_samples);
                     switch (this->handler_.getFollower().getSState()) {
                     case zldsp::compressor::SState::kOff: {
@@ -79,22 +82,36 @@ namespace zldsp::filter {
                         break;
                     }
                     }
-                    if (this->filter_.getFilterNum() > 0) {
-                        const auto filter_type = this->filter_.getFilterType();
-                        const auto order = (filter_type == kFlatTilt || filter_type == kFlatGain)
-                                               ? 0
-                                               : this->filter_.getOrder();
-                        if (order == 2) {
-                            internalDynamicProcess<2, bypass, dynamic_bypass>(side_buffer, num_samples);
-                        } else if (order == 1) {
-                            internalDynamicProcess<1, bypass, dynamic_bypass>(side_buffer, num_samples);
+                    if (this->filter_.getFilterNum() > 0 && num_samples > 0) {
+                        const auto* side_p = side_buffer[0];
+                        if constexpr (bypass) {
+                            // advance state over live main_buffer while bypassed
+                            if constexpr (!dynamic_bypass) {
+                                this->filter_.updateGainLinear(side_p[num_samples - 1]);
+                            }
+                            this->filter_.template process<true>(main_buffer, num_samples);
+                        } else if constexpr (dynamic_bypass) {
+                            this->filter_.template process<false>(this->filter_.getParallelBuffer(), num_samples);
                         } else {
-                            internalDynamicProcess<0, bypass, dynamic_bypass>(side_buffer, num_samples);
+                            // wet filter is gain-independent: run fixed block once, then scale by (g[i] - 1)
+                            const auto parallel_buffer = this->filter_.getParallelBuffer();
+                            this->filter_.processWetUnscaled(parallel_buffer, num_samples);
+                            for (size_t chan = 0; chan < parallel_buffer.size(); ++chan) {
+                                auto* wet = parallel_buffer[chan];
+                                for (size_t i = 0; i < num_samples; ++i) {
+                                    const double g_sqrt = static_cast<double>(side_p[i]);
+                                    wet[i] = static_cast<FloatType>(static_cast<double>(wet[i]) * (g_sqrt * g_sqrt - 1.0));
+                                }
+                            }
+                            this->filter_.updateGainLinear(side_p[num_samples - 1]);
                         }
                     }
                 } else {
-                    const auto parallel_buffer = this->filter_.getParallelBuffer();
-                    this->filter_.template process<bypass>(parallel_buffer, num_samples);
+                    if constexpr (bypass) {
+                        this->filter_.template process<true>(main_buffer, num_samples);
+                    } else {
+                        this->filter_.template process<false>(this->filter_.getParallelBuffer(), num_samples);
+                    }
                 }
             } else {
                 DynamicBase<Parallel<FloatType, kFilterSize>, FloatType>::template process<
@@ -114,28 +131,6 @@ namespace zldsp::filter {
 
         [[nodiscard]] bool getShouldBeParallel() const {
             return this->filter_.getShouldBeParallel();
-        }
-
-    private:
-        template <int order, bool bypass = false, bool dynamic_bypass = false>
-        void internalDynamicProcess(std::span<FloatType*> side_buffer, const size_t num_samples) {
-            const auto parallel_buffer = this->filter_.getParallelBuffer();
-            const auto side_p = side_buffer[0];
-            // dynamic processing
-            for (size_t i = 0; i < num_samples; ++i) {
-                if constexpr (!dynamic_bypass) {
-                    this->filter_.updateGainLinear(side_p[i]);
-                }
-                const auto multiplier = this->filter_.getMultiplier();
-                for (size_t chan = 0; chan < parallel_buffer.size(); ++chan) {
-                    if constexpr (bypass) {
-                        this->filter_.template processSample<order>(chan, parallel_buffer[chan][i]);
-                    } else {
-                        parallel_buffer[chan][i] = this->filter_.template processSample<order>(
-                            chan, parallel_buffer[chan][i]) * multiplier;
-                    }
-                }
-            }
         }
     };
 }

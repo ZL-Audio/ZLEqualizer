@@ -63,45 +63,55 @@ namespace zldsp::filter {
 
         template <FilterType type>
         static std::array<Vec, 5> getCoefficients(const GainTerms& gain, const double* cache) {
-            constexpr auto kPi = ivantsov::kPi;
-            constexpr auto kPiSq = kPi * kPi;
-            const auto alpha = getCore<type == kPeak>(gain.alpha, cache);
-            const auto beta = getCore<type == kPeak>(gain.beta, cache);
-            const auto multiplier = gain.multiplier;
-            if constexpr (std::is_same_v<Coeff, IvantsovSVFCoeff>) {
-                const auto beta_sqrt = hn::Sqrt(beta.v);
-                return {multiplier * alpha.d * broadcast(0.5 / kPiSq), broadcast(2.0 * kPiSq) / beta.d,
-                        beta_sqrt * broadcast(1.0 / kPi), multiplier * alpha.v / (broadcast(kPi) * beta_sqrt),
-                        multiplier};
+            if constexpr (type == kPeak) {
+                return getPreparedCoefficients<type>(gain, cache, cache + 2);
             } else {
-                const auto inv_d = broadcast(1.0) / beta.d;
-                const auto scale = multiplier * inv_d;
-                return {(broadcast(2.0 * kPiSq) - broadcast(2.0) * beta.v) * inv_d,
-                        (broadcast(kPiSq) - beta.term + beta.v) * inv_d, alpha.d * scale,
-                        (broadcast(2.0 * kPiSq) - broadcast(2.0) * alpha.v) * scale,
-                        (broadcast(kPiSq) - alpha.term + alpha.v) * scale};
+                const auto a = Coeff::template getCachedShelfShape<type>(cache);
+                const double warp[]{a.r, a.s}, damping[]{a.l, a.n};
+                return getPreparedCoefficients<type>(gain, warp, damping);
+            }
+        }
+
+        template <FilterType type>
+        static std::array<Vec, 5> getPreparedCoefficients(const GainTerms& gain, const double* warp,
+                                                          const double* damping) {
+            const auto num = factor<type>(gain.alpha, warp, damping);
+            const auto den = factor<type>(gain.beta, warp, damping);
+            const auto one = broadcast(1.0), two = broadcast(2.0);
+            const auto den_lead = one + den.v + den.middle;
+            const auto leading = one + num.v + num.middle;
+            if constexpr (std::is_same_v<Coeff, IvantsovSVFCoeff>) {
+                const auto root = hn::Sqrt(den.v);
+                const auto common_inv = one / (den_lead * root);
+                return {broadcast(0.5) * gain.multiplier * leading, (two * root) * common_inv, root,
+                        (gain.multiplier * num.v * den_lead) * common_inv, gain.multiplier};
+            } else {
+                const auto inv = one / den_lead;
+                const auto scale = gain.multiplier * inv;
+                return {two * (one - den.v) * inv, (one + den.v - den.middle) * inv, leading * scale,
+                        two * (one - num.v) * scale, (one + num.v - num.middle) * scale};
             }
         }
 
     private:
-        struct Core {
-            Vec v, d, term;
-        };
+        struct Factor { Vec v, middle; };
 
         static auto broadcast(const double value) { return hn::Set(kTag, value); }
 
-        template <bool peak>
-        static Core getCore(const Vec gain, const double* cache) {
-            const auto kappa = broadcast(cache[0]) * gain + broadcast(peak ? cache[1] : ivantsov::kSigmaSq);
-            Vec v;
-            if constexpr (peak) {
-                v = hn::Sqrt(hn::Abs(broadcast(cache[2]) * gain + broadcast(cache[3])));
+        template <FilterType type>
+        static Factor factor(const Vec gain, const double* warp, const double* damping) {
+            const auto n = broadcast(damping[1]) * gain;
+            const auto l = broadcast(damping[0]) * gain;
+            Vec y, v;
+            if constexpr (type == kPeak) {
+                y = broadcast(warp[0]);
+                v = hn::Sqrt(broadcast(warp[1]) + n);
             } else {
-                v = hn::Sqrt(hn::Abs(broadcast(cache[1]) * gain * gain + broadcast(cache[2]) * gain
-                    + broadcast(ivantsov::kSigmaSq * ivantsov::kSigmaSq)));
+                y = broadcast(warp[1]) - broadcast(warp[0]) * gain;
+                v = hn::Sqrt(y * y + n);
             }
-            const auto term = broadcast(ivantsov::kPi) * hn::Sqrt(hn::Abs(broadcast(2.0) * (v + kappa)));
-            return {v, broadcast(ivantsov::kPi * ivantsov::kPi) + term + v, term};
+            const auto sum = hn::Max(hn::Zero(kTag), broadcast(2.0) * (v + y) + l);
+            return {v, hn::Sqrt(sum)};
         }
     };
 }

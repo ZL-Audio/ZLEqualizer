@@ -131,6 +131,7 @@ namespace zldsp::filter {
                     gains[i] = static_cast<FloatType>(scaled_pass::getIdealMagnitudeSquare(
                         scaled_design_.getCoefficients(), static_cast<double>(ws[i])));
                 }
+                std::ranges::fill(gains.subspan(ws.size()), FloatType{1});
                 return;
             }
 #endif

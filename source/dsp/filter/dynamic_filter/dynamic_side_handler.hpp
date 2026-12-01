@@ -265,7 +265,7 @@ namespace zldsp::filter {
 
         double square_sum_{0.0};
 
-        FloatType rms_mix_{}, rms_mix_c_{}, rms_mix_reverse_{};
+        FloatType rms_mix_{}, rms_mix_c_{static_cast<FloatType>(1)}, rms_mix_reverse_{};
 
         void updateTK() {
             constexpr double kln10 = 2.30258509299404568402;

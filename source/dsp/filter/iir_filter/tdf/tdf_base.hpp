@@ -102,7 +102,7 @@ namespace zldsp::filter {
                 const auto nr = hn::MulAdd(vb2, wr2, hn::MulAdd(vb1, wr, vb0));
                 const auto ni = hn::MulAdd(vb2, wi2, hn::Mul(vb1, wi));
 
-                const auto dr = hn::MulAdd(va2, wr2, hn::MulAdd(va1, wr, v_one)); // FIXED
+                const auto dr = hn::MulAdd(va2, wr2, hn::MulAdd(va1, wr, v_one));
                 const auto di = hn::MulAdd(va2, wi2, hn::Mul(va1, wi));
 
                 const auto den = hn::Add(hn::Mul(dr, dr), hn::Mul(di, di));

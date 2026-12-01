@@ -15,6 +15,7 @@
 #include <vector>
 #include "normalized.hpp"
 
+#if ZL_ENABLE_FILTER_SCALED_PASS
 namespace zldsp::filter::scaled_pass {
     class State {
     public:
@@ -172,3 +173,4 @@ namespace zldsp::filter::scaled_pass {
         std::vector<double> states_{};
     };
 }
+#endif

@@ -20,12 +20,12 @@ namespace zldsp::filter {
 
     std::array<double, 3> IdealCoeff::get1HighPass(double w0) {
         w0 = w0 * ppi;
-        return {w0, 1.0, 0.0};;
+        return {w0, 1.0, 0.0};
     }
 
     std::array<double, 3> IdealCoeff::get1TiltShelf(double w0, const double g) {
         w0 = w0 * ppi;
-        const auto A = std::exp2(g * kDbToExp2Sqrt);;
+        const auto A = std::exp2(g * kDbToExp2Sqrt);
         return {A * w0, A, w0};
     }
 
@@ -36,13 +36,13 @@ namespace zldsp::filter {
 
     std::array<double, 3> IdealCoeff::get1LowShelf(double w0, const double g) {
         w0 = w0 * ppi;
-        const auto A = std::exp2(g * kDbToExp2Sqrt);;
+        const auto A = std::exp2(g * kDbToExp2Sqrt);
         return {w0 / A, 1.0, w0 * A};
     }
 
     std::array<double, 3> IdealCoeff::get1HighShelf(double w0, const double g) {
         w0 = w0 * ppi;
-        const auto A = std::exp2(g * kDbToExp2Sqrt);;
+        const auto A = std::exp2(g * kDbToExp2Sqrt);
         return {w0 * A, A * A, w0 * A};
     }
 
@@ -77,7 +77,7 @@ namespace zldsp::filter {
     std::array<double, 5> IdealCoeff::get2Peak(double w0, const double g, const double q) {
         w0 = w0 * ppi;
         const auto w02 = w0 * w0;
-        const auto A = std::exp2(g * kDbToExp2Sqrt);;
+        const auto A = std::exp2(g * kDbToExp2Sqrt);
         return {w0 / A / q, w02, 1, w0 * A / q, w02};
     }
 

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <type_traits>
 
 #include "../../filter_design/filter_design.hpp"
@@ -25,7 +26,12 @@ namespace zldsp::filter {
      */
     template <size_t kFilterSize, class Coeff>
     class IIR {
+        static_assert(kFilterSize >= 1, "kFilterSize must hold at least one section.");
+
     public:
+        static constexpr size_t kCacheCapacity = std::max<size_t>(kFilterSize * 3 + 1,
+                                                                  FilterDesign::kMaxFlatShelfCacheSize);
+
         IIR() = default;
 
         virtual ~IIR() = default;
@@ -53,8 +59,7 @@ namespace zldsp::filter {
         }
 
         /**
-         * update filter parameters
-         * @return
+         * update filter parameters immediately and refresh the dynamic cache
          */
         void forceUpdate(const FilterParameters& paras) {
 #if ZL_ENABLE_FILTER_SCALED_PASS
@@ -70,17 +75,18 @@ namespace zldsp::filter {
             c_scale_.setCurrentAndTarget(c_scale_.getTarget());
 #endif
             updateCoeffs();
+            cacheDynPara();
 #if ZL_ENABLE_FILTER_SCALED_PASS
             if (reset_state) { reset(); }
 #endif
         }
 
         /**
-         * update filter parameters
-         * @return
+         * update filter parameter targets and refresh the dynamic cache
          */
         void updateParas(const FilterParameters& paras) {
-            if (paras.filter_type != c_filter_type_ || paras.order != c_order_) {
+            const bool layout_changed = (paras.filter_type != c_filter_type_ || paras.order != c_order_);
+            if (layout_changed) {
                 c_filter_type_ = paras.filter_type;
                 c_order_ = paras.order;
                 updateCoeffs();
@@ -89,6 +95,7 @@ namespace zldsp::filter {
             c_freq_.setTarget(paras.freq);
             c_gain_.setTarget(paras.gain);
             c_q_.setTarget(paras.q);
+            cacheDynPara();
         }
 
         /**
@@ -97,6 +104,7 @@ namespace zldsp::filter {
          */
         template <bool force = false>
         void setFreq(const double freq) {
+            dyn_cache_dirty_ = true;
             if constexpr (force) {
                 c_freq_.setCurrentAndTarget(freq);
             } else {
@@ -131,6 +139,7 @@ namespace zldsp::filter {
          */
         template <bool force = false>
         void setQ(const double q) {
+            dyn_cache_dirty_ = true;
             if constexpr (force) {
                 c_q_.setCurrentAndTarget(q);
             } else {
@@ -222,6 +231,7 @@ namespace zldsp::filter {
             }
 #endif
             c_filter_type_ = filter_type;
+            dyn_cache_dirty_ = true;
         }
 
         [[nodiscard]] FilterType getFilterType() const {
@@ -237,6 +247,7 @@ namespace zldsp::filter {
             if (c_order_ != order && isScaledPass(c_filter_type_)) { reset(); }
 #endif
             c_order_ = order;
+            dyn_cache_dirty_ = true;
         }
 
         [[nodiscard]] size_t getOrder() const {
@@ -252,6 +263,15 @@ namespace zldsp::filter {
          * refresh dynamic coefficients' sample-rate-dependent parameters
          */
         virtual void cacheDynPara() = 0;
+
+        /**
+         * refresh dynamic cache if any frequency, Q, filter type, or order parameter changed
+         */
+        void ensureDynCache() {
+            if (dyn_cache_dirty_) {
+                cacheDynPara();
+            }
+        }
 
         [[nodiscard]] size_t getFilterNum() const {
             return current_filter_num_;
@@ -298,7 +318,8 @@ namespace zldsp::filter {
         zldsp::chore::SmoothedValue<double, zldsp::chore::kFixMul> c_freq_{1000.0};
         size_t c_order_{2};
         FilterType c_filter_type_{FilterType::kPeak};
-        std::array<double, kFilterSize * 3 + 1> cache_{};
+        std::array<double, kCacheCapacity> cache_{};
+        bool dyn_cache_dirty_{true};
 
         double sample_rate_{48000.0};
     };

@@ -16,6 +16,7 @@
 
 #include "coeff.hpp"
 
+#if ZL_ENABLE_FILTER_SCALED_PASS
 namespace zldsp::filter::scaled_pass {
     inline constexpr size_t kMaxStates = Coefficients::kMaxFirst + 2 * Coefficients::kMaxSecond;
 
@@ -193,3 +194,4 @@ namespace zldsp::filter::scaled_pass {
         }
     };
 }
+#endif

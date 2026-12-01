@@ -49,7 +49,6 @@ namespace zldsp::filter {
         }
 
         /**
-         *
          * @return the underlying IIR filter
          */
         FilterType& getFilter() {
@@ -74,10 +73,13 @@ namespace zldsp::filter {
                     filter_.template setGain<true>(handler_.getBaseGain());
                     filter_.updateCoeffs();
                 }
-                // apply frequency and Q targets and refresh the section layout
+                // apply frequency and Q targets and refresh both coefficients and the dynamic cache
                 if (filter_.isFreqQSmoothing()) {
                     filter_.skipSmooth();
                     filter_.updateCoeffs();
+                    filter_.cacheDynPara();
+                } else {
+                    filter_.ensureDynCache();
                 }
                 // calculate portion using SIMD
                 handler_.process(side_buffer, num_samples);

@@ -17,7 +17,8 @@
 
 namespace zldsp::filter {
     /**
-     * block processing for TDF, SVF and Parallel filters
+     * shared double-precision section recurrences and SIMD dynamic block processing
+     * for TDF, SVF and Parallel filters
      * @tparam kFilterSize the number of cascading filters
      * @tparam Coeff the coefficient type (IvantsovCoeff or IvantsovSVFCoeff)
      */
@@ -30,42 +31,77 @@ namespace zldsp::filter {
         using CoeffChunk = std::array<std::array<double, kLanes>, 5>;
 
     public:
+        // shared double-precision scalar recurrences for TDF, SVF, Parallel, and SIMD chunks
+        static double processFirstOrder(const double sample, double& s1, const Coefficients& taps) noexcept {
+            if constexpr (std::is_same_v<Coeff, IvantsovSVFCoeff>) {
+                const auto theta = taps[2] * (sample - s1);
+                const auto output = taps[0] * theta + taps[3] * s1;
+                s1 += theta;
+                return output;
+            } else {
+                const auto output = sample * taps[2] + s1;
+                s1 = (sample * taps[3]) - (output * taps[0]);
+                return output;
+            }
+        }
+
+        static double processSecondOrder(const double sample, double& s1, double& s2,
+                                         const Coefficients& taps) noexcept {
+            if constexpr (std::is_same_v<Coeff, IvantsovSVFCoeff>) {
+                const auto theta_half = taps[1] * (sample - s1 - taps[2] * s2);
+                const auto output = taps[0] * theta_half + taps[3] * s2 + taps[4] * s1;
+                s1 += theta_half;
+                s2 = -s2 - taps[2] * theta_half;
+                return output;
+            } else {
+                const auto output = sample * taps[2] + s1;
+                s1 = (sample * taps[3]) - (output * taps[0]) + s2;
+                s2 = (sample * taps[4]) - (output * taps[1]);
+                return output;
+            }
+        }
+
+        struct SectionState {
+            double s1, s2;
+
+            double process(const double sample, const Coefficients& taps) noexcept {
+                return processSecondOrder(sample, s1, s2, taps);
+            }
+        };
+
         /**
-         * process a single second-order section with fixed coefficients for mono/stereo double audio
+         * process a single second-order section with fixed coefficients for mono/stereo float or double audio
          * @tparam bypass whether to advance state without replacing the buffer
          * @tparam multiply whether to apply the output multiplier
          * @return true if processed, false if the caller must use the general processing loop
          */
         template <bool bypass = false, bool multiply = false, typename FloatType>
-        static bool processSingle(const Coefficients& coeff, FloatType* s1s, FloatType* s2s,
+        static bool processSingle(const Coefficients& coeff, double* s1s, double* s2s,
                                   std::span<FloatType*> buffer, const size_t num_samples,
                                   const double multiplier = 1.0) {
-            if constexpr (std::is_same_v<FloatType, double>) {
-                if (buffer.size() == 1) {
-                    processSingleFixed<1, bypass, multiply>(coeff, s1s, s2s, buffer, num_samples, multiplier);
-                    return true;
-                }
-                if (buffer.size() == 2) {
-                    // channel buffers must not overlap
-                    processSingleFixed<2, bypass, multiply>(coeff, s1s, s2s, buffer, num_samples, multiplier);
-                    return true;
-                }
+            if (buffer.size() == 1) {
+                processSingleFixed<1, bypass, multiply>(coeff, s1s, s2s, buffer, num_samples, multiplier);
+                return true;
+            }
+            if (buffer.size() == 2) {
+                // channel buffers must not overlap
+                processSingleFixed<2, bypass, multiply>(coeff, s1s, s2s, buffer, num_samples, multiplier);
+                return true;
             }
             return false;
         }
 
         /**
-         * process complete SIMD chunks with dynamic gain
+         * process complete SIMD chunks with dynamic gain for both float and double audio buffers
          * @param gains the linear square-root gain values
          * @return the number of processed samples; the caller handles the remainder
          */
         template <typename FloatType>
         static size_t processGainLinearChunks(const FilterType type, const size_t order, const size_t sections,
                                               const double* cache, std::span<Coefficients> coeffs,
-                                              FloatType* s1s, FloatType* s2s, std::span<FloatType*> buffer,
+                                              double* s1s, double* s2s, std::span<FloatType*> buffer,
                                               const FloatType* gains, const size_t num_samples) {
-            // keep float processing on the scalar path to preserve intermediate rounding
-            if constexpr (!std::is_same_v<FloatType, double> || kLanes == 1) {
+            if constexpr (kLanes == 1) {
                 return 0;
             } else {
                 if (num_samples < kLanes || order < 2 || order % 2 != 0 || sections == 0) { return 0; }
@@ -76,16 +112,17 @@ namespace zldsp::filter {
                                                            buffer, gains, num_samples);
                     }
                     if (order > 2) {
+                        assert(cache[0] >= 0.0 && cache[0] <= 3.0);
                         const auto mode = static_cast<int>(cache[0]);
-                        if (mode == 3 && sections == order) {
+                        if (mode == FilterDesign::PeakBanks::twoLowShelves && sections == order) {
                             return processDynamicChunks<kLowShelf, true>(sections, cache + 1, coeffs,
                                                                          s1s, s2s, buffer, gains, num_samples);
                         }
-                        if (mode == 1 && sections == order / 2) {
+                        if (mode == FilterDesign::PeakBanks::highShelf && sections == order / 2) {
                             return processDynamicChunks<kHighShelf>(sections, cache + 1, coeffs,
                                                                     s1s, s2s, buffer, gains, num_samples);
                         }
-                        if (mode == 2 && sections == order / 2) {
+                        if (mode == FilterDesign::PeakBanks::lowShelf && sections == order / 2) {
                             return processDynamicChunks<kLowShelf>(sections, cache + 1, coeffs,
                                                                    s1s, s2s, buffer, gains, num_samples);
                         }
@@ -127,25 +164,18 @@ namespace zldsp::filter {
         }
 
     private:
-        // shared scalar recurrence for fixed and changing coefficients
-        struct SectionState {
-            double s1, s2;
-
-            double process(const double sample, const Coefficients& taps) {
-                if constexpr (std::is_same_v<Coeff, IvantsovSVFCoeff>) {
-                    const auto theta_half = taps[1] * (sample - s1 - taps[2] * s2);
-                    const auto output = taps[0] * theta_half + taps[3] * s2 + taps[4] * s1;
-                    s1 += theta_half;
-                    s2 = -s2 - taps[2] * theta_half;
-                    return output;
-                } else {
-                    const auto output = sample * taps[2] + s1;
-                    s1 = (sample * taps[3]) - (output * taps[0]) + s2;
-                    s2 = (sample * taps[4]) - (output * taps[1]);
-                    return output;
+        template <typename FloatType>
+        static auto loadGains(const FloatType* gains, const size_t offset) {
+            if constexpr (std::is_same_v<FloatType, double>) {
+                return hn::LoadU(kTag, gains + offset);
+            } else {
+                std::array<double, kLanes> widened{};
+                for (size_t lane = 0; lane < kLanes; ++lane) {
+                    widened[lane] = static_cast<double>(gains[offset + lane]);
                 }
+                return hn::LoadU(kTag, widened.data());
             }
-        };
+        }
 
         template <size_t kChannels>
         static auto loadStates(const double* s1s, const double* s2s) {
@@ -164,18 +194,18 @@ namespace zldsp::filter {
             }
         }
 
-        template <size_t kChannels, bool bypass, bool multiply>
+        template <size_t kChannels, bool bypass, bool multiply, typename FloatType>
         static void processSingleFixed(const Coefficients& coeff, double* s1s, double* s2s,
-                                       std::span<double*> buffer, const size_t num_samples,
+                                       std::span<FloatType*> buffer, const size_t num_samples,
                                        const double multiplier) {
             auto states = loadStates<kChannels>(s1s, s2s);
             const auto taps = coeff;
             for (size_t i = 0; i < num_samples; ++i) {
                 for (size_t ch = 0; ch < kChannels; ++ch) {
-                    auto output = states[ch].process(buffer[ch][i], taps);
+                    auto output = states[ch].process(static_cast<double>(buffer[ch][i]), taps);
                     if constexpr (!bypass) {
                         if constexpr (multiply) { output *= multiplier; }
-                        buffer[ch][i] = output;
+                        buffer[ch][i] = static_cast<FloatType>(output);
                     }
                 }
             }
@@ -183,17 +213,17 @@ namespace zldsp::filter {
         }
 
         // retain mono/stereo state across all coefficient chunks
-        template <FilterType type, size_t kChannels>
+        template <FilterType type, size_t kChannels, typename FloatType>
         HWY_NOINLINE static size_t processSingleDynamic(const double* cache, Coefficients& coeff,
-                                                        double* s1s, double* s2s, std::span<double*> buffer,
-                                                        const double* gains, const size_t num_samples) {
+                                                        double* s1s, double* s2s, std::span<FloatType*> buffer,
+                                                        const FloatType* gains, const size_t num_samples) {
             const auto end = num_samples - num_samples % kLanes;
             if (end == 0) { return 0; }
             auto states = loadStates<kChannels>(s1s, s2s);
             CoeffChunk taps;
             for (size_t offset = 0; offset < end; offset += kLanes) {
-                const auto vectors = SIMDCoeff::template getCoefficients<type>(
-                    SIMDCoeff::template getGainTerms<type>(hn::LoadU(kTag, gains + offset)), cache);
+                const auto vectors = SIMDCoeff::template getPreparedCoefficients<type>(
+                    SIMDCoeff::template getGainTerms<type>(loadGains(gains, offset)), cache, cache + 2);
                 for (size_t tap = 0; tap < taps.size(); ++tap) {
                     hn::StoreU(vectors[tap], kTag, taps[tap].data());
                 }
@@ -201,7 +231,8 @@ namespace zldsp::filter {
                     const Coefficients sample_taps{taps[0][lane], taps[1][lane], taps[2][lane], taps[3][lane],
                                                    taps[4][lane]};
                     for (size_t ch = 0; ch < kChannels; ++ch) {
-                        buffer[ch][offset + lane] = states[ch].process(buffer[ch][offset + lane], sample_taps);
+                        const auto out = states[ch].process(static_cast<double>(buffer[ch][offset + lane]), sample_taps);
+                        buffer[ch][offset + lane] = static_cast<FloatType>(out);
                     }
                 }
             }
@@ -211,8 +242,9 @@ namespace zldsp::filter {
         }
 
         // process one section of a coefficient chunk for all channels
+        template <typename FloatType>
         static void processSectionChunk(const CoeffChunk& taps, const size_t section, const size_t offset,
-                                        std::span<double*> buffer, double* s1s, double* s2s) {
+                                        std::span<FloatType*> buffer, double* s1s, double* s2s) {
             for (size_t channel = 0; channel < buffer.size(); ++channel) {
                 const auto state_index = channel * kFilterSize + section;
                 SectionState state{s1s[state_index], s2s[state_index]};
@@ -220,17 +252,17 @@ namespace zldsp::filter {
                 for (size_t lane = 0; lane < kLanes; ++lane) {
                     const Coefficients sample_taps{taps[0][lane], taps[1][lane], taps[2][lane], taps[3][lane],
                                                    taps[4][lane]};
-                    audio[lane] = state.process(audio[lane], sample_taps);
+                    audio[lane] = static_cast<FloatType>(state.process(static_cast<double>(audio[lane]), sample_taps));
                 }
                 s1s[state_index] = state.s1;
                 s2s[state_index] = state.s2;
             }
         }
 
-        template <FilterType type, bool two_edges = false>
+        template <FilterType type, bool two_edges = false, typename FloatType>
         static size_t processDynamicChunks(const size_t sections, const double* cache, std::span<Coefficients> coeffs,
-                                           double* s1s, double* s2s, std::span<double*> buffer,
-                                           const double* gains, const size_t num_samples) {
+                                           double* s1s, double* s2s, std::span<FloatType*> buffer,
+                                           const FloatType* gains, const size_t num_samples) {
             if constexpr (!two_edges) {
                 if (sections == 1) {
                     if (buffer.size() == 1) {
@@ -245,12 +277,12 @@ namespace zldsp::filter {
             const auto end = num_samples - num_samples % kLanes;
             CoeffChunk taps;
             for (size_t offset = 0; offset < end; offset += kLanes) {
-                const auto gain = hn::LoadU(kTag, gains + offset);
+                const auto gain = loadGains(gains, offset);
                 const auto gain_terms = SIMDCoeff::template getGainTerms<type>(gain);
                 typename SIMDCoeff::GainTerms inverse_gain_terms;
                 if constexpr (two_edges) {
-                    // preserve 1 / (1 / gain) rounding for the inverse edge
-                    inverse_gain_terms = SIMDCoeff::template getGainTerms<type>(hn::Set(kTag, 1.0) / gain);
+                    // for kLowShelf(1 / gain): alpha = gain, beta = 1 / gain, multiplier = (1 / gain)^2
+                    inverse_gain_terms = {gain_terms.beta, gain_terms.alpha, gain_terms.alpha * gain_terms.alpha};
                 }
                 // select gain terms once per edge, preserving section order
                 size_t section = 0;
@@ -263,9 +295,12 @@ namespace zldsp::filter {
                             edge_end = sections / 2;
                         }
                     }
+                    const auto first_section = section;
+                    const auto* warp = (two_edges && edge == 1)
+                        ? cache + ivantsov::shelfBankCacheSize(first_section) : cache;
                     for (; section < edge_end; ++section) {
-                        const auto vectors = SIMDCoeff::template getCoefficients<type>(
-                            section_gain, cache + 3 * section);
+                        const auto vectors = SIMDCoeff::template getPreparedCoefficients<type>(
+                            section_gain, warp, warp + 2 + 2 * (section - first_section));
                         for (size_t tap = 0; tap < taps.size(); ++tap) {
                             hn::StoreU(vectors[tap], kTag, taps[tap].data());
                         }
