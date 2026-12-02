@@ -13,7 +13,6 @@
 #include <span>
 #include <vector>
 
-#include "../../../vector/vector.hpp"
 #include "../iir/iir.hpp"
 #include "../iir/iir_processor.hpp"
 #include "../tdf/tdf_base.hpp"
@@ -37,16 +36,10 @@ namespace zldsp::filter {
             std::ranges::fill(s2s_, 0.0);
         }
 
-        void prepare(const double sample_rate, const size_t num_channels, const size_t max_num_samples) override {
+        void prepare(const double sample_rate, const size_t num_channels, const size_t) override {
             IIR<kFilterSize, IvantsovCoeff>::prepareSampleRate(sample_rate);
             s1s_.assign(num_channels * kFilterSize, 0.0);
             s2s_.assign(num_channels * kFilterSize, 0.0);
-            parallel_buffers_.resize(num_channels);
-            parallel_buffers_pointers_.resize(num_channels);
-            for (size_t i = 0; i < num_channels; ++i) {
-                parallel_buffers_[i].resize(max_num_samples);
-                parallel_buffers_pointers_[i] = parallel_buffers_[i].data();
-            }
         }
 
         template <bool bypass = false>
@@ -111,17 +104,6 @@ namespace zldsp::filter {
             return static_cast<FloatType>(processSampleDouble<order>(channel, static_cast<double>(sample)));
         }
 
-        template <bool bypass = false>
-        void processPost(std::span<FloatType*> buffer, const size_t num_samples) {
-            if constexpr (!bypass) {
-                if (should_be_parallel_) {
-                    for (size_t i = 0; i < buffer.size(); ++i) {
-                        vector::add(buffer[i], parallel_buffers_pointers_[i], num_samples);
-                    }
-                }
-            }
-        }
-
         void updateCoeffs() override {
             const auto next_freq = this->c_freq_.getCurrent();
             const auto next_gain = this->c_gain_.getCurrent();
@@ -174,10 +156,6 @@ namespace zldsp::filter {
                 s1s_.data(), s2s_.data(), buffer, gains, num_samples);
         }
 
-        std::span<FloatType*> getParallelBuffer() {
-            return parallel_buffers_pointers_;
-        }
-
     private:
         template <bool bypass, bool smooth, bool is_parallel>
         void dispatchOrder(const size_t order, std::span<FloatType*> buffer, const size_t num_samples) {
@@ -215,8 +193,6 @@ namespace zldsp::filter {
 
         std::vector<double> s1s_{};
         std::vector<double> s2s_{};
-        std::vector<std::vector<FloatType>> parallel_buffers_;
-        std::vector<FloatType*> parallel_buffers_pointers_;
         bool should_be_parallel_ = false;
         double parallel_multiplier_{};
     };

@@ -365,6 +365,11 @@ namespace zlp {
             }(std::make_index_sequence<std::tuple_size_v<decltype(dynamic_side_handlers_)>>());
         // standalone scaled low/high-pass filters shared across all filter structures
         std::array<zldsp::filter::ScaledPass<double>, kBandNum> scaled_pass_filters_{};
+        // shared scratch buffers for parallel wet/dry routing
+        std::array<std::vector<double>, 2> parallel_dry_buffers_{};
+        std::array<double*, 2> parallel_dry_pointers_{};
+        std::array<std::vector<double>, 2> parallel_scratch_buffers_{};
+        std::array<double*, 2> parallel_scratch_pointers_{};
         // side-buffer
         std::array<std::vector<double>, 2> side_buffers{};
         std::vector<double*> side_copy_pointers_{};
@@ -535,24 +540,20 @@ namespace zlp {
         template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>
         void processOneChannelDynamic(DynamicFilterArrayType& dynamic_filters,
                                       size_t lrms_idx,
+                                      std::span<double*> dry_pointers,
                                       std::span<double*> main_pointers,
                                       std::span<double*> side_pointers1,
                                       std::span<double*> side_pointers2,
                                       size_t num_samples);
 
         template <bool bypass = false, bool dynamic_on = false, bool dynamic_bypass = false,
-                  typename DynamicFilterArrayType>
+                  bool is_parallel = false, typename DynamicFilterArrayType>
         void processOneBandDynamic(DynamicFilterArrayType& dynamic_filters,
                                    size_t i,
+                                   std::span<double*> dry_pointers,
                                    std::span<double*> main_pointers,
                                    std::span<double*> side_pointers,
                                    size_t num_samples);
-
-        template <bool is_pre>
-        void processParallelPrePost(std::span<double*> main_pointers, size_t num_samples);
-
-        template <bool is_pre>
-        void processParallelOneBandPrePost(size_t i, std::span<double*> main_pointers, size_t num_samples);
 
         void processCorrections(StereoFIRProcessor<double>& processor, std::span<double*> main_pointers,
                                 size_t num_samples, bool bypass);

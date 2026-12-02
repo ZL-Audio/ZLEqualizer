@@ -70,6 +70,12 @@ namespace zlp {
         side_buffers[0].resize(max_num_samples);
         side_buffers[1].resize(max_num_samples);
         side_copy_pointers_.reserve(2);
+        for (size_t chan = 0; chan < 2; ++chan) {
+            parallel_dry_buffers_[chan].resize(max_num_samples);
+            parallel_dry_pointers_[chan] = parallel_dry_buffers_[chan].data();
+            parallel_scratch_buffers_[chan].resize(max_num_samples);
+            parallel_scratch_pointers_[chan] = parallel_scratch_buffers_[chan].data();
+        }
 
         for (size_t i = 0; i < kBandNum; ++i) {
             updateFilterParameters(i);
@@ -667,10 +673,8 @@ namespace zlp {
             break;
         }
         case kParallel: {
-            processParallelPrePost<true>(main_pointers, num_samples);
             processDynamic<std::array<zldsp::filter::DynamicParallel<double, kFilterSize>, kBandNum>, true, true>(
                 parallel_filters_, main_pointers, side_pointers, num_samples);
-            processParallelPrePost<false>(main_pointers, num_samples);
             processDynamic<std::array<zldsp::filter::DynamicParallel<double, kFilterSize>, kBandNum>, true, false>(
                 parallel_filters_, main_pointers, side_pointers, num_samples);
             break;
@@ -810,26 +814,35 @@ namespace zlp {
     template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>
     void Controller::processDynamic(DynamicFilterArrayType& dynamic_filters, std::array<double*, 2> main_pointers,
                                     std::array<double*, 2> side_pointers, const size_t num_samples) {
+        std::array<double*, 2> dry_pointers = main_pointers;
+        if constexpr (should_check_parallel && should_be_parallel) {
+            dry_pointers = parallel_dry_pointers_;
+            zldsp::vector::copy(dry_pointers[0], main_pointers[0], num_samples);
+            zldsp::vector::copy(dry_pointers[1], main_pointers[1], num_samples);
+        }
         processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-            dynamic_filters, 0, main_pointers, side_pointers, side_pointers, num_samples);
+            dynamic_filters, 0, dry_pointers, main_pointers, side_pointers, side_pointers, num_samples);
         if (is_lr_on_) {
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 1, {&main_pointers[0], 1}, {&side_pointers[0], 1}, {&side_pointers[1], 1},
-                num_samples);
+                dynamic_filters, 1, {&dry_pointers[0], 1}, {&main_pointers[0], 1},
+                {&side_pointers[0], 1}, {&side_pointers[1], 1}, num_samples);
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 2, {&main_pointers[1], 1}, {&side_pointers[1], 1}, {&side_pointers[0], 1},
-                num_samples);
+                dynamic_filters, 2, {&dry_pointers[1], 1}, {&main_pointers[1], 1},
+                {&side_pointers[1], 1}, {&side_pointers[0], 1}, num_samples);
         }
         if (is_ms_on_) {
+            if constexpr (should_check_parallel && should_be_parallel) {
+                zldsp::splitter::InplaceMSSplitter<double>::split(dry_pointers[0], dry_pointers[1], num_samples);
+            }
             zldsp::splitter::InplaceMSSplitter<double>::split(main_pointers[0], main_pointers[1], num_samples);
             zldsp::splitter::InplaceMSSplitter<double>::split(side_pointers[0], side_pointers[1], num_samples);
 
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 3, {&main_pointers[0], 1}, {&side_pointers[0], 1}, {&side_pointers[1], 1},
-                num_samples);
+                dynamic_filters, 3, {&dry_pointers[0], 1}, {&main_pointers[0], 1},
+                {&side_pointers[0], 1}, {&side_pointers[1], 1}, num_samples);
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 4, {&main_pointers[1], 1}, {&side_pointers[1], 1}, {&side_pointers[0], 1},
-                num_samples);
+                dynamic_filters, 4, {&dry_pointers[1], 1}, {&main_pointers[1], 1},
+                {&side_pointers[1], 1}, {&side_pointers[0], 1}, num_samples);
 
             zldsp::splitter::InplaceMSSplitter<double>::combine(main_pointers[0], main_pointers[1], num_samples);
             zldsp::splitter::InplaceMSSplitter<double>::combine(side_pointers[0], side_pointers[1], num_samples);
@@ -838,9 +851,11 @@ namespace zlp {
 
     template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>
     void Controller::processOneChannelDynamic(DynamicFilterArrayType& dynamic_filters, const size_t lrms_idx,
+                                              const std::span<double*> dry_pointers,
                                               const std::span<double*> main_pointers,
                                               const std::span<double*> side_pointers1,
                                               const std::span<double*> side_pointers2, const size_t num_samples) {
+        constexpr bool kIsParallel = should_check_parallel && should_be_parallel;
         for (const size_t& i : not_off_indices_[lrms_idx]) {
             if constexpr (should_check_parallel) {
                 const bool is_parallel = !zldsp::filter::isScaledPass(filter_paras_[i].filter_type)
@@ -853,36 +868,41 @@ namespace zlp {
                 if (c_dynamic_on_[i]) {
                     const auto swap = dynamic_swap_[i].load(std::memory_order::relaxed);
                     if (dynamic_bypass_[i].load(std::memory_order::relaxed)) {
-                        processOneBandDynamic<true, true, true>(dynamic_filters, i, main_pointers,
-                                                                swap ? side_pointers2 : side_pointers1, num_samples);
+                        processOneBandDynamic<true, true, true, kIsParallel>(
+                            dynamic_filters, i, dry_pointers, main_pointers,
+                            swap ? side_pointers2 : side_pointers1, num_samples);
                     } else {
-                        processOneBandDynamic<true, true, false>(dynamic_filters, i, main_pointers,
-                                                                 swap ? side_pointers2 : side_pointers1, num_samples);
+                        processOneBandDynamic<true, true, false, kIsParallel>(
+                            dynamic_filters, i, dry_pointers, main_pointers,
+                            swap ? side_pointers2 : side_pointers1, num_samples);
                     }
                 } else {
-                    processOneBandDynamic<true, false, false>(dynamic_filters, i, main_pointers, side_pointers1,
-                                                              num_samples);
+                    processOneBandDynamic<true, false, false, kIsParallel>(
+                        dynamic_filters, i, dry_pointers, main_pointers, side_pointers1, num_samples);
                 }
             } else {
                 if (c_dynamic_on_[i]) {
                     const auto swap = dynamic_swap_[i].load(std::memory_order::relaxed);
                     if (dynamic_bypass_[i].load(std::memory_order::relaxed)) {
-                        processOneBandDynamic<false, true, true>(dynamic_filters, i, main_pointers,
-                                                                 swap ? side_pointers2 : side_pointers1, num_samples);
+                        processOneBandDynamic<false, true, true, kIsParallel>(
+                            dynamic_filters, i, dry_pointers, main_pointers,
+                            swap ? side_pointers2 : side_pointers1, num_samples);
                     } else {
-                        processOneBandDynamic<false, true, false>(dynamic_filters, i, main_pointers,
-                                                                  swap ? side_pointers2 : side_pointers1, num_samples);
+                        processOneBandDynamic<false, true, false, kIsParallel>(
+                            dynamic_filters, i, dry_pointers, main_pointers,
+                            swap ? side_pointers2 : side_pointers1, num_samples);
                     }
                 } else {
-                    processOneBandDynamic<false, false, false>(dynamic_filters, i, main_pointers, side_pointers1,
-                                                               num_samples);
+                    processOneBandDynamic<false, false, false, kIsParallel>(
+                        dynamic_filters, i, dry_pointers, main_pointers, side_pointers1, num_samples);
                 }
             }
         }
     }
 
-    template <bool bypass, bool dynamic_on, bool dynamic_bypass, typename DynamicFilterArrayType>
+    template <bool bypass, bool dynamic_on, bool dynamic_bypass, bool is_parallel, typename DynamicFilterArrayType>
     void Controller::processOneBandDynamic(DynamicFilterArrayType& dynamic_filters, const size_t i,
+                                           [[maybe_unused]] const std::span<double*> dry_pointers,
                                            const std::span<double*> main_pointers,
                                            const std::span<double*> side_pointers,
                                            const size_t num_samples) {
@@ -978,66 +998,24 @@ namespace zlp {
             }
         }
         // process the actual filter
-        if constexpr (!dynamic_on) {
-            if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
-                scaled_pass_filters_[i].template process<bypass>(main_pointers, num_samples);
-                return;
+        if constexpr (is_parallel) {
+            dynamic_filters[i].template processParallel<bypass, dynamic_on, dynamic_bypass>(
+                dry_pointers, main_pointers, parallel_scratch_pointers_, side_copy_pointers_, num_samples);
+        } else {
+            if constexpr (!dynamic_on) {
+                if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
+                    scaled_pass_filters_[i].template process<bypass>(main_pointers, num_samples);
+                    return;
+                }
             }
+            dynamic_filters[i].template processDynamic<bypass, dynamic_on, dynamic_bypass>(
+                main_pointers, side_copy_pointers_, num_samples);
         }
-        dynamic_filters[i].template processDynamic<bypass, dynamic_on, dynamic_bypass>(
-            main_pointers, side_copy_pointers_,
-            num_samples);
         if constexpr (dynamic_on) {
             if constexpr (dynamic_bypass) {
                 current_gains_[i].store(dynamic_side_handlers_[i].getBaseGain(), std::memory_order::relaxed);
             } else {
                 current_gains_[i].store(dynamic_side_handlers_[i].getCurrentGain(), std::memory_order::relaxed);
-            }
-        }
-    }
-
-    template <bool is_pre>
-    void Controller::processParallelPrePost(std::span<double*> main_pointers, const size_t num_samples) {
-        for (const size_t& i : not_off_indices_[0]) {
-            processParallelOneBandPrePost<is_pre>(i, main_pointers, num_samples);
-        }
-        if (is_lr_on_) {
-            std::array<std::array<double*, 1>, 2> main_lr_pointers{{{main_pointers[0]}, {main_pointers[1]}}};
-            for (const size_t& i : not_off_indices_[1]) {
-                processParallelOneBandPrePost<is_pre>(i, main_lr_pointers[0], num_samples);
-            }
-            for (const size_t& i : not_off_indices_[2]) {
-                processParallelOneBandPrePost<is_pre>(i, main_lr_pointers[1], num_samples);
-            }
-        }
-        if (is_ms_on_) {
-            std::array<std::array<double*, 1>, 2> main_ms_pointers{{{main_pointers[0]}, {main_pointers[1]}}};
-            zldsp::splitter::InplaceMSSplitter<double>::split(main_pointers[0], main_pointers[1], num_samples);
-            for (const size_t& i : not_off_indices_[3]) {
-                processParallelOneBandPrePost<is_pre>(i, main_ms_pointers[0], num_samples);
-            }
-            for (const size_t& i : not_off_indices_[4]) {
-                processParallelOneBandPrePost<is_pre>(i, main_ms_pointers[1], num_samples);
-            }
-            zldsp::splitter::InplaceMSSplitter<double>::combine(main_pointers[0], main_pointers[1], num_samples);
-        }
-    }
-
-    template <bool is_pre>
-    void Controller::processParallelOneBandPrePost(const size_t i,
-                                                   std::span<double*> main_pointers, const size_t num_samples) {
-        if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
-            return;
-        }
-        if constexpr (is_pre) {
-            if (c_filter_status_[i] == kOn) {
-                parallel_filters_[i].processPre<false>(main_pointers, num_samples);
-            } else {
-                parallel_filters_[i].processPre<true>(main_pointers, num_samples);
-            }
-        } else {
-            if (c_filter_status_[i] == kOn) {
-                parallel_filters_[i].processPost<false>(main_pointers, num_samples);
             }
         }
     }
