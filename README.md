@@ -73,6 +73,8 @@ JUCE template from [pamplejuce](https://github.com/sudara/pamplejuce)
 
 ## References
 
+Darabundit, Champ C., and Jonathan S. Abel. [*Conformal Maps for the Discretization of Analog Filters Near the Nyquist Limit.*](https://www.dafx.de/paper-archive/2021/proceedings/papers/DAFx20in21_paper_15.pdf). DAFx. (2021).
+
 Yuriy Ivantsov. *On the Ideal Bilinear and Biquadratic Digital Filter*. (2025).
 
 Yuriy Ivantsov. *On the State Space of a Linear Digital Filter*. (2025).
