@@ -63,9 +63,91 @@ namespace zlp {
         }
     }
 
+    Controller::~Controller() {
+        cancelPendingUpdate();
+    }
+
+    std::unique_ptr<Controller::FIREngine> Controller::createFIREngine(const size_t slot, const double sample_rate) {
+        std::unique_ptr<FIREngine> engine;
+        switch (slot) {
+        case 0:
+            engine = std::make_unique<FIREngine>(
+                std::make_unique<zldsp::filter::MatchCalculator<kBandNum, kFilterSize>>(), 9, 2);
+            break;
+        case 1:
+            engine = std::make_unique<FIREngine>(
+                std::make_unique<zldsp::filter::MixedCalculator<kBandNum, kFilterSize>>(), 10, 16);
+            break;
+        case 2:
+            engine = std::make_unique<FIREngine>(
+                std::make_unique<zldsp::filter::ZeroCalculator<kBandNum, kFilterSize>>(), 13, 0);
+            break;
+        default:
+            return nullptr;
+        }
+        engine->prepare(sample_rate);
+        return engine;
+    }
+
+    void Controller::preparePendingFIR() {
+        bool published_any = false;
+        for (size_t attempt = 0; attempt < kNumFIRModes; ++attempt) {
+            uint64_t generation = 0;
+            double sr = 0.0;
+            size_t slot = kNumFIRModes;
+            bool need_designers = false;
+            {
+                std::scoped_lock lock{fir_prep_mutex_};
+                sr = prepared_sample_rate_;
+                if (sr <= 0.0) {
+                    break;
+                }
+                const auto requested = filter_structure_.load(std::memory_order::relaxed);
+                if (!isFIRStructure(requested)) {
+                    break;
+                }
+                slot = firModeIndex(requested);
+                if (ready_fir_engines_[slot].load(std::memory_order::relaxed) != nullptr) {
+                    break;
+                }
+                generation = prepare_generation_;
+                need_designers = (owned_res_designers_ == nullptr);
+            }
+
+            std::unique_ptr<FIRDesigners> new_designers;
+            if (need_designers) {
+                new_designers = std::make_unique<FIRDesigners>();
+                new_designers->prepare(sr);
+            }
+            auto new_engine = createFIREngine(slot, sr);
+
+            {
+                std::scoped_lock lock{fir_prep_mutex_};
+                if (prepare_generation_ != generation) {
+                    continue; // superseded by a newer prepare(); discard stale build and retry
+                }
+                if (owned_res_designers_ == nullptr && new_designers != nullptr) {
+                    owned_res_designers_ = std::move(new_designers);
+                    ready_res_designers_.store(owned_res_designers_.get(), std::memory_order::release);
+                }
+                if (owned_fir_engines_[slot] == nullptr && new_engine != nullptr) {
+                    owned_fir_engines_[slot] = std::move(new_engine);
+                    ready_fir_engines_[slot].store(owned_fir_engines_[slot].get(), std::memory_order::release);
+                    published_any = true;
+                }
+            }
+        }
+        if (published_any) {
+            to_update_.signal();
+        }
+    }
+
     void Controller::prepare(const double sample_rate, const size_t max_num_samples) {
         sample_rate_ = sample_rate;
         c_filter_structure_ = kMinimum;
+        c_correction_enabled_ = false;
+        c_active_fir_ = nullptr;
+        c_res_designers_ = nullptr;
 
         side_buffers[0].resize(max_num_samples);
         side_buffers[1].resize(max_num_samples);
@@ -99,14 +181,34 @@ namespace zlp {
             side_filters_[i].prepare(sample_rate, 2, max_num_samples);
             side_filters_[i].updateParas(side_filter_paras_[i]);
         }
-        res_ideal_.prepare(sample_rate);
-        res_tdf_.prepare(sample_rate, 0, 0);
-        match_stereo_fir_.prepare(sample_rate);
-        mixed_stereo_fir_.prepare(sample_rate);
-        zero_stereo_fir_.prepare(sample_rate);
-        match_calculator_.prepare(match_stereo_fir_.getNumBin());
-        mixed_calculator_.prepare(mixed_stereo_fir_.getNumBin());
-        zero_calculator_.prepare(zero_stereo_fir_.getNumBin());
+
+        int initial_correction_latency = 0;
+        {
+            std::scoped_lock lock{fir_prep_mutex_};
+            ++prepare_generation_;
+            prepared_sample_rate_ = sample_rate;
+            ready_res_designers_.store(nullptr, std::memory_order::release);
+            for (auto& ready : ready_fir_engines_) {
+                ready.store(nullptr, std::memory_order::release);
+            }
+            for (auto& owned : owned_fir_engines_) {
+                owned.reset();
+            }
+            owned_res_designers_.reset();
+
+            const auto requested = filter_structure_.load(std::memory_order::relaxed);
+            if (isFIRStructure(requested)) {
+                const auto slot = firModeIndex(requested);
+                owned_res_designers_ = std::make_unique<FIRDesigners>();
+                owned_res_designers_->prepare(sample_rate);
+                ready_res_designers_.store(owned_res_designers_.get(), std::memory_order::release);
+
+                owned_fir_engines_[slot] = createFIREngine(slot, sample_rate);
+                ready_fir_engines_[slot].store(owned_fir_engines_[slot].get(), std::memory_order::release);
+                initial_correction_latency = owned_fir_engines_[slot]->fir.getLatency();
+            }
+            correction_latency_.store(initial_correction_latency, std::memory_order::relaxed);
+        }
 
         hist_unit_decay_ = std::pow(0.9, 1.0 / sample_rate);
         slow_hist_unit_decay_ = std::pow(0.99, 1.0 / sample_rate);
@@ -137,6 +239,13 @@ namespace zlp {
         output_gain_.prepare(sample_rate, max_num_samples, 0.5);
 
         delay_.prepare(sample_rate, max_num_samples, 2, 0.021);
+        const auto delay_second = delay_second_.load(std::memory_order::relaxed);
+        c_delay_on_ = std::abs(delay_second) > 1e-6;
+        delay_.setDelay(c_delay_on_ ? delay_second : 0.0);
+        const int init_delay_latency = delay_.getDelayInSamples();
+        delay_latency_.store(init_delay_latency, std::memory_order::relaxed);
+        p_ref_.setLatencySamples(initial_correction_latency + init_delay_latency);
+
         to_update_delay_.signal();
         to_update_output_.signal();
         to_update_.signal();
@@ -179,36 +288,54 @@ namespace zlp {
     }
 
     void Controller::prepareStatus() {
-        if (c_filter_structure_ != filter_structure_.load(std::memory_order::relaxed)) {
-            // cache filter structure
-            c_filter_structure_ = filter_structure_.load(std::memory_order::relaxed);
-            c_correction_enabled_ =
-                (c_filter_structure_ == kMatched) || (c_filter_structure_ == kMixed) || (c_filter_structure_ == kZero);
-            if (c_correction_enabled_) {
-                // not zero latency, calculate latency later with LRMS info
+        const auto requested_structure = filter_structure_.load(std::memory_order::relaxed);
+        to_update_correction_indices_ = false;
+        if (c_filter_structure_ != requested_structure) {
+            FIREngine* next_fir = nullptr;
+            FIRDesigners* next_designers = nullptr;
+            bool can_switch = true;
+            if (isFIRStructure(requested_structure)) {
+                const auto slot = firModeIndex(requested_structure);
+                next_fir = ready_fir_engines_[slot].load(std::memory_order::acquire);
+                next_designers = ready_res_designers_.load(std::memory_order::acquire);
+                if (next_fir == nullptr || next_designers == nullptr) {
+                    can_switch = false;
+                }
+            }
+            if (can_switch) {
+                // cache active filter structure and ready FIR pointers
+                c_filter_structure_ = requested_structure;
+                c_active_fir_ = next_fir;
+                c_res_designers_ = next_designers;
+                c_correction_enabled_ = (c_active_fir_ != nullptr);
+                if (c_correction_enabled_) {
+                    // clear stale FIR history before activating; latency is synced in prepareCorrectionIndices
+                    c_active_fir_->fir.reset();
+                    to_update_correction_indices_ = true;
+                    std::fill(res_update_flags_.begin(), res_update_flags_.end(), true);
+                } else if (correction_latency_.exchange(0, std::memory_order::relaxed) != 0) {
+                    // is zero latency, update latency
+                    triggerAsyncUpdate();
+                }
+                // force update all filters
+                for (size_t i = 0; i < kBandNum; ++i) {
+                    empty_update_flags_[i].signal();
+                }
+                // force reset all filters
+                for (size_t i = 0; i < kBandNum; ++i) {
+                    tdf_filters_[i].reset();
+                    svf_filters_[i].reset();
+                    parallel_filters_[i].reset();
+                    scaled_pass_filters_[i].reset();
+                }
+                // update lr/ms on flags as they might be changed by corrections
+                is_lr_on_ = !not_off_indices_[1].empty() || !not_off_indices_[2].empty();
+                is_ms_on_ = !not_off_indices_[3].empty() || !not_off_indices_[4].empty();
                 to_update_correction_indices_ = true;
-                std::fill(res_update_flags_.begin(), res_update_flags_.end(), true);
-            } else if (correction_latency_.exchange(0, std::memory_order::relaxed) != 0) {
-                // is zero latency, update latency
-                triggerAsyncUpdate();
             }
-            // force update all filters
-            for (size_t i = 0; i < kBandNum; ++i) {
-                empty_update_flags_[i].signal();
-            }
-            // force reset all filters
-            for (size_t i = 0; i < kBandNum; ++i) {
-                tdf_filters_[i].reset();
-                svf_filters_[i].reset();
-                parallel_filters_[i].reset();
-                scaled_pass_filters_[i].reset();
-            }
-            // update lr/ms on flags as they might be changed by corrections
-            is_lr_on_ = !not_off_indices_[1].empty() || !not_off_indices_[2].empty();
-            is_ms_on_ = !not_off_indices_[3].empty() || !not_off_indices_[4].empty();
-            to_update_correction_indices_ = true;
-        } else {
-            to_update_correction_indices_ = false;
+        }
+        if (!c_correction_enabled_ && correction_latency_.exchange(0, std::memory_order::relaxed) != 0) {
+            triggerAsyncUpdate();
         }
         if (to_update_status_.check()) {
             // cache total not off indices
@@ -404,15 +531,8 @@ namespace zlp {
                            (!correction_on_indices_[3].empty() ? 2 : 0) |
                            (!correction_on_indices_[4].empty() ? 1 : 0);
 
-        // get the latency for one correction
-        int unit_latency = 0;
-        if (c_filter_structure_ == kMatched) {
-            unit_latency = match_stereo_fir_.getLatency();
-        } else if (c_filter_structure_ == kMixed) {
-            unit_latency = mixed_stereo_fir_.getLatency();
-        } else if (c_filter_structure_ == kZero) {
-            unit_latency = zero_stereo_fir_.getLatency();
-        }
+        // get the latency for the active correction
+        const int unit_latency = (c_active_fir_ != nullptr) ? c_active_fir_->fir.getLatency() : 0;
         // latency is constant once correction is enabled
         if (correction_latency_.exchange(unit_latency, std::memory_order::relaxed) != unit_latency) {
             triggerAsyncUpdate();
@@ -421,30 +541,12 @@ namespace zlp {
     }
 
     void Controller::prepareCorrection() {
-        zldsp::filter::CorrectionCalculator<kBandNum, kFilterSize>* calculator = nullptr;
-        StereoFIRProcessor<double>* fir_processor = nullptr;
-        switch (c_filter_structure_) {
-        case kMatched: {
-            calculator = &match_calculator_;
-            fir_processor = &match_stereo_fir_;
-            break;
-        }
-        case kMixed: {
-            calculator = &mixed_calculator_;
-            fir_processor = &mixed_stereo_fir_;
-            break;
-        }
-        case kZero: {
-            calculator = &zero_calculator_;
-            fir_processor = &zero_stereo_fir_;
-            break;
-        }
-        case kMinimum:
-        case kSVF:
-        case kParallel: {
+        if (c_active_fir_ == nullptr || c_res_designers_ == nullptr) {
             return;
         }
-        }
+        auto* const calculator = c_active_fir_->calculator.get();
+        auto& fir_processor = c_active_fir_->fir;
+        auto& designers = *c_res_designers_;
 
         bool needs_update = force_update_correction_;
         force_update_correction_ = false;
@@ -452,16 +554,16 @@ namespace zlp {
             if (res_update_flags_[idx]) {
                 const auto& para = filter_paras_[idx];
                 if (zldsp::filter::isScaledPass(para.filter_type)) {
-                    res_scaled_tdf_.update(para.filter_type, para.order, para.freq,
-                                           sample_rate_, para.q, c_scales_[idx]);
-                    res_ideal_.setScale(c_scales_[idx]);
-                    res_ideal_.forceUpdate(para);
-                    calculator->updateScaledPass(idx, res_scaled_tdf_.getCoefficients(),
-                                                 res_ideal_.getScaledCoefficients());
+                    designers.scaled_tdf.update(para.filter_type, para.order, para.freq,
+                                                sample_rate_, para.q, c_scales_[idx]);
+                    designers.ideal.setScale(c_scales_[idx]);
+                    designers.ideal.forceUpdate(para);
+                    calculator->updateScaledPass(idx, designers.scaled_tdf.getCoefficients(),
+                                                 designers.ideal.getScaledCoefficients());
                 } else {
-                    res_tdf_.forceUpdate(para);
-                    res_ideal_.forceUpdate(para);
-                    calculator->update(idx, res_tdf_, res_ideal_);
+                    designers.tdf.forceUpdate(para);
+                    designers.ideal.forceUpdate(para);
+                    calculator->update(idx, designers.tdf, designers.ideal);
                 }
                 needs_update = true;
                 res_update_flags_[idx] = false;
@@ -469,10 +571,10 @@ namespace zlp {
         }
 
         if (needs_update) {
-            fir_processor->updateCorrection(calculator->getCorrectionsReal(),
-                                            calculator->getCorrectionsImag(),
-                                            calculator->getBandStride(),
-                                            correction_on_indices_);
+            fir_processor.updateCorrection(calculator->getCorrectionsReal(),
+                                           calculator->getCorrectionsImag(),
+                                           calculator->getBandStride(),
+                                           correction_on_indices_);
         }
     }
 
@@ -578,8 +680,10 @@ namespace zlp {
             const auto delay_second = delay_second_.load(std::memory_order::relaxed);
             c_delay_on_ = std::abs(delay_second) > 1e-6;
             delay_.setDelay(c_delay_on_ ? delay_second : 0.);
-            delay_latency_.store(delay_.getDelayInSamples(), std::memory_order::relaxed);
-            triggerAsyncUpdate();
+            const int new_delay_latency = delay_.getDelayInSamples();
+            if (delay_latency_.exchange(new_delay_latency, std::memory_order::relaxed) != new_delay_latency) {
+                triggerAsyncUpdate();
+            }
         }
     }
 
@@ -745,24 +849,8 @@ namespace zlp {
             }
         }
 
-        switch (c_filter_structure_) {
-        case kMinimum:
-        case kSVF:
-        case kParallel: {
-            break;
-        }
-        case kMatched: {
-            processCorrections(match_stereo_fir_, main_pointers, num_samples, bypass || (c_solo_on_ && !bypass));
-            break;
-        }
-        case kMixed: {
-            processCorrections(mixed_stereo_fir_, main_pointers, num_samples, bypass || (c_solo_on_ && !bypass));
-            break;
-        }
-        case kZero: {
-            processCorrections(zero_stereo_fir_, main_pointers, num_samples, bypass || (c_solo_on_ && !bypass));
-            break;
-        }
+        if (c_active_fir_ != nullptr) {
+            processCorrections(c_active_fir_->fir, main_pointers, num_samples, bypass || (c_solo_on_ && !bypass));
         }
         // phase flip and output stereo process
         if constexpr (!bypass) {
@@ -807,8 +895,12 @@ namespace zlp {
     template void Controller::process<false>(std::array<double*, 2>, std::array<double*, 2>, size_t);
 
     void Controller::handleAsyncUpdate() {
-        p_ref_.setLatencySamples(correction_latency_.load(std::memory_order::relaxed)
-            + delay_latency_.load(std::memory_order::relaxed));
+        preparePendingFIR();
+        const int target_latency = correction_latency_.load(std::memory_order::relaxed)
+            + delay_latency_.load(std::memory_order::relaxed);
+        if (p_ref_.getLatencySamples() != target_latency) {
+            p_ref_.setLatencySamples(target_latency);
+        }
     }
 
     template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>

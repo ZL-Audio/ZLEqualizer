@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <limits>
+#include <mutex>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
@@ -60,7 +62,11 @@ namespace zlp {
 
         explicit Controller(juce::AudioProcessor& processor);
 
+        ~Controller() override;
+
         void prepare(double sample_rate, size_t max_num_samples);
+
+        void preparePendingFIR();
 
         template <bool bypass = false>
         void process(std::array<double*, 2> main_pointers,
@@ -69,6 +75,12 @@ namespace zlp {
 
         void setFilterStructure(const FilterStructure filter_structure) {
             filter_structure_.store(filter_structure, std::memory_order::relaxed);
+            if (isFIRStructure(filter_structure)) {
+                const auto slot = firModeIndex(filter_structure);
+                if (ready_fir_engines_[slot].load(std::memory_order::acquire) == nullptr) {
+                    triggerAsyncUpdate();
+                }
+            }
             to_update_.signal();
         }
 
@@ -386,23 +398,71 @@ namespace zlp {
         std::vector<size_t> correction_on_total_{};
         std::array<std::vector<size_t>, 5> correction_on_indices_{};
         size_t correction_mask_{0};
-        // reusable filter pair for calculating prototype response and biquad response
-        zldsp::filter::Ideal<float, kFilterSize> res_ideal_{};
-        zldsp::filter::TDF<float, kFilterSize> res_tdf_{};
-        zldsp::filter::scaled_pass::Designer<zldsp::filter::IvantsovCoeff> res_scaled_tdf_{};
+        static constexpr size_t kNumFIRModes = 3;
+
+        static constexpr bool isFIRStructure(const FilterStructure structure) noexcept {
+            return structure == kMatched || structure == kMixed || structure == kZero;
+        }
+
+        static constexpr size_t firModeIndex(const FilterStructure structure) noexcept {
+            switch (structure) {
+            case kMatched:
+                return 0;
+            case kMixed:
+                return 1;
+            case kZero:
+                return 2;
+            case kMinimum:
+            case kSVF:
+            case kParallel:
+            default:
+                return kNumFIRModes;
+            }
+        }
+
+        struct FIRDesigners {
+            zldsp::filter::Ideal<float, kFilterSize> ideal{};
+            zldsp::filter::TDF<float, kFilterSize> tdf{};
+            zldsp::filter::scaled_pass::Designer<zldsp::filter::IvantsovCoeff> scaled_tdf{};
+
+            void prepare(const double sample_rate) {
+                ideal.prepare(sample_rate);
+                tdf.prepare(sample_rate, 0, 0);
+            }
+        };
+
+        struct FIREngine {
+            std::unique_ptr<zldsp::fft::RFFT<float>> fft{};
+            std::unique_ptr<zldsp::filter::CorrectionCalculator<kBandNum, kFilterSize>> calculator{};
+            StereoFIRProcessor<double> fir;
+
+            FIREngine(std::unique_ptr<zldsp::filter::CorrectionCalculator<kBandNum, kFilterSize>> calc,
+                      const size_t default_fft_order, const size_t start_idx)
+                : calculator(std::move(calc)),
+                  fir(fft, default_fft_order, start_idx) {
+            }
+
+            void prepare(const double sample_rate) {
+                fir.prepare(sample_rate);
+                calculator->prepare(fir.getNumBin());
+            }
+        };
+
+        static std::unique_ptr<FIREngine> createFIREngine(size_t slot, double sample_rate);
+
+        // lazy FIR preparation state (fir_prep_mutex_ is never taken on the audio thread)
         double sample_rate_{48000.0};
-        // match correction
-        std::unique_ptr<zldsp::fft::RFFT<float>> match_fft_;
-        zldsp::filter::MatchCalculator<kBandNum, kFilterSize> match_calculator_;
-        StereoFIRProcessor<double> match_stereo_fir_{match_fft_, 9, 2};
-        // mixed correction
-        std::unique_ptr<zldsp::fft::RFFT<float>> mixed_fft_;
-        zldsp::filter::MixedCalculator<kBandNum, kFilterSize> mixed_calculator_;
-        StereoFIRProcessor<double> mixed_stereo_fir_{mixed_fft_, 10, 16};
-        // linear phase (zero phase) correction
-        std::unique_ptr<zldsp::fft::RFFT<float>> zero_fft_;
-        zldsp::filter::ZeroCalculator<kBandNum, kFilterSize> zero_calculator_;
-        StereoFIRProcessor<double> zero_stereo_fir_{zero_fft_, 13, 0};
+        std::mutex fir_prep_mutex_{};
+        double prepared_sample_rate_{0.0};
+        uint64_t prepare_generation_{0};
+        std::unique_ptr<FIRDesigners> owned_res_designers_{};
+        std::array<std::unique_ptr<FIREngine>, kNumFIRModes> owned_fir_engines_{};
+        // lock-free publication pointers read by the audio thread
+        std::atomic<FIRDesigners*> ready_res_designers_{nullptr};
+        std::array<std::atomic<FIREngine*>, kNumFIRModes> ready_fir_engines_{};
+        // audio-thread cached active pointers for current c_filter_structure_
+        FIRDesigners* c_res_designers_{nullptr};
+        FIREngine* c_active_fir_{nullptr};
 
         // filter dynamic flags
         std::array<std::atomic<bool>, kBandNum> dynamic_on_{};

@@ -391,6 +391,7 @@ void PluginProcessor::setStateInformation(const void* data, const int size_in_by
                                           juce::Identifier(zlstate::schema::kParameterState)));
     parameters_NA_.replaceState(copyWithType(non_automatable_state,
                                              juce::Identifier(zlstate::schema::kNonAutomatableState)));
+    controller_.preparePendingFIR();
 }
 
 void PluginProcessor::updateChannelLayout() {
