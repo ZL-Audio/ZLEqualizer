@@ -113,12 +113,13 @@ namespace zldsp::filter {
                 // add RMS portion
                 for (size_t idx = 0; idx < num_samples; ++idx) {
                     if (rms_buffer_.size() >= rms_length_counts_) {
-                        square_sum_ -= rms_buffer_.popFront();
+                        square_sum_ -= static_cast<double>(rms_buffer_.popFront());
                     }
                     const auto square = out[idx];
-                    square_sum_ += square;
-                    rms_buffer_.template pushBack<false>(square);
-                    out[idx] = square * rms_mix_c_ + square_sum_ * rms_mix_reverse_;
+                    const auto square_f = static_cast<float>(square);
+                    square_sum_ += static_cast<double>(square_f);
+                    rms_buffer_.template pushBack<false>(square_f);
+                    out[idx] = square * rms_mix_c_ + static_cast<FloatType>(square_sum_) * rms_mix_reverse_;
                 }
                 // convert to ratio
                 const auto v_1e24 = hn::Set(d, FloatType(1e-24));
@@ -261,7 +262,7 @@ namespace zldsp::filter {
         double sample_rate_{48000.0};
         FloatType rms_length_seconds_{};
         size_t rms_length_counts_{1};
-        zldsp::container::CircularBuffer<FloatType> rms_buffer_{1};
+        zldsp::container::CircularBuffer<float> rms_buffer_{1};
 
         double square_sum_{0.0};
 
