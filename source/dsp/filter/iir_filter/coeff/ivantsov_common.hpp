@@ -130,13 +130,8 @@ namespace zldsp::filter::ivantsov {
     constexpr std::size_t shelfBankCacheSize(const std::size_t sections) { return 2 + 2 * sections; }
 
     // smooth split preserves R0 - S0 for d > 0 and R0 / S0 for d < 0
-    inline WarpContext makeWarp(const BaseMap base, const double u, const Field warp_field, const double v_ord = 0.0) {
-        const auto t2 = localizedTermFromU(u);
-        const auto asym = 2.0 * u - 1.0;
-        if (warp_field.empty()) {
-            return {base.r0, base.s0, t2, asym};
-        }
-        const auto sw = evalField(warp_field, t2, asym, v_ord);
+    inline WarpContext makeWarpFromSw(const BaseMap base, const double sw,
+                                      const double t2 = 0.0, const double asym = 0.0) {
         if (sw == 0.0) {
             return {base.r0, base.s0, t2, asym};
         }
@@ -148,6 +143,15 @@ namespace zldsp::filter::ivantsov {
         const auto r_rem = d >= 0.0 ? (base.r0 * base.s0 - 0.25 * eps_sq) / (0.5 * (base.r0 + base.s0 + rad))
                                     : base.r0 - d_pos;
         return {d_pos + r_rem * pw, base.s0 * pw, t2, asym};
+    }
+
+    inline WarpContext makeWarp(const BaseMap base, const double u, const Field warp_field, const double v_ord = 0.0) {
+        const auto t2 = localizedTermFromU(u);
+        const auto asym = 2.0 * u - 1.0;
+        if (warp_field.empty()) {
+            return {base.r0, base.s0, t2, asym};
+        }
+        return makeWarpFromSw(base, evalField(warp_field, t2, asym, v_ord), t2, asym);
     }
 
     inline Shape shapeFromWarp(const WarpContext& w, const Profile weights, const double q = 1.0) {

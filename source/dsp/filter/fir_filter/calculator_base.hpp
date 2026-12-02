@@ -69,7 +69,8 @@ namespace zldsp::filter {
                 if (isScaledPass(ideal.getFilterType())) {
                     const auto& proto = ideal.getScaledCoefficients();
                     const auto& digital = tdf.getScaledCoefficients();
-                    for (size_t group = 0; group < proto.group_count; ++group) {
+                    const auto group_count = std::max(proto.group_count, digital.group_count);
+                    for (size_t group = 0; group < group_count; ++group) {
                         std::ranges::fill(proto_real_, 1.0);
                         std::ranges::fill(proto_imag_, 0.0);
                         std::ranges::fill(biquad_real_, 1.0);
@@ -78,6 +79,9 @@ namespace zldsp::filter {
                             if (proto.first_groups[idx] != group) { continue; }
                             IdealBase<double>::template updateResponse<false>(proto.first[idx], w_prototype_,
                                                                               proto_real_, proto_imag_);
+                        }
+                        for (size_t idx = 0; idx < digital.first_count; ++idx) {
+                            if (digital.first_groups[idx] != group) { continue; }
                             TDFBase<double>::template updateResponse<false>(digital.first[idx], w_biquad_real_,
                                                                             w_biquad_imag_, biquad_real_, biquad_imag_);
                         }
@@ -85,6 +89,9 @@ namespace zldsp::filter {
                             if (proto.second_groups[idx] != group) { continue; }
                             IdealBase<double>::template updateResponse<false>(proto.second[idx], w_prototype_,
                                                                               proto_real_, proto_imag_);
+                        }
+                        for (size_t idx = 0; idx < digital.second_count; ++idx) {
+                            if (digital.second_groups[idx] != group) { continue; }
                             TDFBase<double>::template updateResponse<false>(digital.second[idx], w_biquad_real_,
                                                                             w_biquad_imag_, biquad_real_, biquad_imag_);
                         }

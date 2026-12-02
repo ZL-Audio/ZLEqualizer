@@ -168,7 +168,7 @@ namespace zldsp::filter::scaled_pass {
          * @param coverage valid response coverage requiring at most Coefficients::kMaxTail sections
          */
         inline size_t getTailCount(const double sample_rate, const bool hp, const Coverage& coverage,
-                                   const ivantsov::Field warp = {}) {
+                                   const ivantsov::Field warp = {}, const double v_ord = 0.0) {
             const auto high = coverage.max_frequency > 0.0 ? coverage.max_frequency : sample_rate * 0.5;
             const auto f = hp ? coverage.min_frequency : high;
             const auto cutoff = hp ? coverage.max_cutoff : coverage.min_cutoff;
@@ -184,8 +184,9 @@ namespace zldsp::filter::scaled_pass {
                     / std::sqrt(tolerance)) / coverage.spacing));
             };
             auto required = count(digital_y);
-            if (!warp.empty()) {
-                // bound warp over 16 geometric cutoff intervals
+            const double k_eff = warp.k + warp.c * v_ord;
+            if (k_eff != 0.0 || warp.b != 0.0) {
+                // bound scale * sw over scale in [0, 1] and 16 geometric cutoff intervals
                 const auto lo = coverage.min_cutoff / sample_rate;
                 const auto hi = coverage.max_cutoff / sample_rate;
                 if (lo > 0.0 && hi >= lo) {
@@ -201,8 +202,8 @@ namespace zldsp::filter::scaled_pass {
                         const auto b2 = ivantsov::baseMapAt(x2, hp);
                         const double u2 = ivantsov::frequencyCoord(x2);
                         const double t2_max = ivantsov::frequencyTerm(std::clamp(0.5, x1, x2));
-                        const double e1 = warp.k + warp.b * (2.0 * u1 - 1.0);
-                        const double e2 = warp.k + warp.b * (2.0 * u2 - 1.0);
+                        const double e1 = k_eff + warp.b * (2.0 * u1 - 1.0);
+                        const double e2 = k_eff + warp.b * (2.0 * u2 - 1.0);
                         const double pw_min = std::max(1e-6, 1.0 + t2_max * std::min({0.0, e1, e2}));
                         const double pw_max = 1.0 + t2_max * std::max({0.0, e1, e2});
                         const double r_lo = b2.r0, r_hi = b1.r0;
@@ -269,21 +270,28 @@ namespace zldsp::filter::scaled_pass {
             const auto plan_changed = !plan_.ready || order != plan_.order ||
                 !same(sample_rate, sample_rate_) || type != type_;
             if (plan_changed) {
-                const auto count = detail::getTailCount(sample_rate, hp, coverage_, Backend<Coeff>::warp(hp));
+                const auto count = detail::getTailCount(sample_rate, hp, coverage_,
+                                                        Backend<Coeff>::warp(hp), ivantsov::orderCoord(order));
                 if (count > Coefficients::kMaxTail) { return false; }
                 plan_.prepare(order, count, coverage_.spacing);
                 updateGroups();
             }
             const auto frequency_changed = plan_changed || !same(frequency, frequency_);
             const auto scale_changed = plan_changed || !same(scale, scale_.scale);
+            const auto q_changed = plan_changed || !same(q, q_);
             if (scale_changed) { scale_.update(plan_, scale); }
             if (frequency_changed) {
-                context_ = Backend<Coeff>::getContext(frequency / sample_rate, hp);
+                freq_state_ = Backend<Coeff>::getFrequencyState(frequency / sample_rate, hp, order);
+            }
+            const auto context_changed = frequency_changed ||
+                (Backend<Coeff>::kScaleDependentContext && scale_changed);
+            if (context_changed) {
+                context_ = Backend<Coeff>::getContext(freq_state_, scale);
                 for (size_t i = 0; i < plan_.tail_count; ++i) {
                     denominators_[i] = Backend<Coeff>::getFactor(context_, hp, plan_.nodes[i], plan_.roots[i]);
                 }
             }
-            if (frequency_changed || scale_changed) {
+            if (context_changed || scale_changed) {
                 for (size_t i = 0; i < order + plan_.tail_count; ++i) {
                     numerators_[i] = Backend<Coeff>::getFactor(context_, hp, scale_.nodes[i], scale_.roots[i]);
                 }
@@ -296,14 +304,19 @@ namespace zldsp::filter::scaled_pass {
                         context_, scale_.knee[i].gain, scale_.knee[i].q);
                 }
             }
-            const auto native_changed = frequency_changed || !same(q, q_);
+            if (q_changed && order > 1) {
+                const PassQDistribution distribution(order, q);
+                for (size_t i = 0; i < plan_.native_count; ++i) {
+                    native_qs_[i] = distribution.get(i);
+                }
+            }
+            const auto native_changed = context_changed || q_changed;
             if (native_changed) {
                 if (order == 1) {
                     native_first_ = Backend<Coeff>::get1Pass(context_, hp);
                 } else {
-                    const PassQDistribution distribution(order, q);
                     for (size_t i = 0; i < plan_.native_count; ++i) {
-                        native_second_[i] = Backend<Coeff>::get2Pass(context_, hp, distribution.get(i));
+                        native_second_[i] = Backend<Coeff>::get2Pass(context_, hp, native_qs_[i]);
                     }
                 }
             }
@@ -332,10 +345,12 @@ namespace zldsp::filter::scaled_pass {
         detail::Plan plan_{};
         detail::ScaleCache scale_{};
         Coefficients coefficients_{};
+        typename Backend<Coeff>::FrequencyState freq_state_{};
         Context context_{};
         std::array<Factor, detail::kMaxFactors> numerators_{};
         std::array<Factor, Coefficients::kMaxTail> denominators_{};
         std::array<double, 3> native_first_{};
+        std::array<double, Coefficients::kMaxOrder / 2> native_qs_{};
         std::array<std::array<double, 5>, Coefficients::kMaxOrder / 2> native_second_{};
         double frequency_{}, sample_rate_{}, q_{};
         FilterType type_{kScaledLowPass};

@@ -46,15 +46,38 @@ namespace zldsp::filter::scaled_pass {
     namespace detail {
         template <class Coeff>
         struct DigitalBackend {
+            struct FrequencyState {
+                ivantsov::BaseMap base{};
+                double sw_pass{};
+            };
+
+            static constexpr bool kScaleDependentContext = true;
+
             static constexpr ivantsov::Field warp(const bool hp) noexcept {
-                return ivantsov::profile(hp ? kScaledHighPass : kScaledLowPass).warp;
+                return ivantsov::profile(hp ? kHighPass : kLowPass).warp;
             }
 
+            static Context fromWarp(const ivantsov::WarpContext w) {
+                return {w.r, std::sqrt(w.r), w.s, 1.0 / (1.0 + std::sqrt(w.s))};
+            }
             static Context fromShape(const ivantsov::Shape a) {
                 return {a.r, std::sqrt(a.r), a.s, 1.0 / (1.0 + std::sqrt(a.s))};
             }
-            static Context getContext(const double w0, const bool hp) {
-                return fromShape(ivantsov::shapeAt(w0, {warp(hp), {}, {}}, hp));
+            static FrequencyState getFrequencyState(const double w0, const bool hp, const size_t order) {
+                const auto base = ivantsov::baseMapAt(w0, hp);
+                const auto w = warp(hp);
+                if (w.empty()) { return {base, 0.0}; }
+                const auto u = ivantsov::frequencyCoord(w0);
+                const auto t2 = ivantsov::localizedTermFromU(u);
+                const auto asym = 2.0 * u - 1.0;
+                return {base, ivantsov::evalField(w, t2, asym, ivantsov::orderCoord(order))};
+            }
+            static Context getContext(const FrequencyState& state, const double scale) {
+                return fromWarp(ivantsov::makeWarpFromSw(state.base, scale * state.sw_pass));
+            }
+            static Context getContext(const double w0, const bool hp, const size_t order = 2,
+                                      const double scale = 1.0) {
+                return getContext(getFrequencyState(w0, hp, order), scale);
             }
             static Context getContext(const double w0) { return fromShape(ivantsov::shapeAt(w0, {}, false)); }
 
@@ -157,9 +180,21 @@ namespace zldsp::filter::scaled_pass {
 
     template <>
     struct Backend<IdealCoeff> {
+        struct FrequencyState {
+            double w{};
+        };
+
+        static constexpr bool kScaleDependentContext = false;
+
         static constexpr ivantsov::Field warp(bool) noexcept { return {}; }
 
-        static Context getContext(const double w0, bool = false) {
+        static FrequencyState getFrequencyState(const double w0, bool = false, size_t = 2) {
+            return {w0 * ppi};
+        }
+        static Context getContext(const FrequencyState& state, double = 1.0) {
+            return {state.w, state.w};
+        }
+        static Context getContext(const double w0, bool = false, size_t = 2, double = 1.0) {
             return {w0 * ppi, w0 * ppi};
         }
 
