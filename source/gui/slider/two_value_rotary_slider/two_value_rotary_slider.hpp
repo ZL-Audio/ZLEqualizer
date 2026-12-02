@@ -14,6 +14,7 @@
 #include "../../interface_definitions.hpp"
 #include "../../label/name_look_and_feel.hpp"
 #include "../extra_slider/snapping_slider.h"
+#include "../value_to_text/value_to_text.hpp"
 
 namespace zlgui::slider {
     template <bool kOpaque = true, bool kUseSecondSlider = true, bool kUseName = true>
@@ -25,6 +26,7 @@ namespace zlgui::slider {
         static constexpr float kStartAngle = 2.0943951023931953f, kEndAngle = 7.3303828583761845f;
         std::string permitted_characters_ = "-0123456789.kK";
         std::function<std::string(double)> value_formatter_;
+        ValueToText value_to_text_{};
         std::function<std::optional<double>(const std::string&)> string_formatter_;
 
     private:
@@ -559,8 +561,8 @@ namespace zlgui::slider {
             drag_distance_ = x;
         }
 
-        void setPrecision(const int x) {
-            precision_ = x;
+        void setValueToText(const ValueToText& value_to_text) {
+            value_to_text_ = value_to_text;
         }
 
         void setNameLayout(const float font_scale, const int maximum_lines) {
@@ -585,8 +587,6 @@ namespace zlgui::slider {
 
         int drag_distance_{10};
 
-        int precision_{4};
-
         juce::String getDisplayValue(const juce::Slider& s) const {
             auto value = s.getValue();
             if (std::abs(value) < 1e-6) {
@@ -595,33 +595,7 @@ namespace zlgui::slider {
             if (value_formatter_) {
                 return value_formatter_(value);
             }
-            const bool append_k = precision_ >= 4 ? std::abs(value) >= 10000.0 : std::abs(value) >= 1000.0;
-            const auto display_value = append_k ? value * 0.001 : value;
-            auto actual_precision = append_k ? precision_ - 1 : precision_;
-            if (std::abs(display_value) >= 100.0) {
-                actual_precision = std::max(actual_precision, 3);
-            }
-
-            char buffer[32];
-            if (std::abs(value) < 1.0) {
-                snprintf(buffer, sizeof(buffer), "%.*f", actual_precision - 1, display_value);
-            } else {
-                snprintf(buffer, sizeof(buffer), "%.*g", actual_precision, display_value);
-            }
-            std::string str{buffer};
-            // remove trailing zeros and decimal point
-            const auto last_decimal = str.find_last_of('.');
-            if (last_decimal != std::string::npos) {
-                const auto last_not_zero = str.find_last_not_of('0');
-                if (last_not_zero != std::string::npos) {
-                    str.erase(last_not_zero + 1);
-                }
-                if (str.back() == '.') {
-                    str.pop_back();
-                }
-            }
-
-            return append_k ? juce::String{str + "K"} : juce::String{str};
+            return value_to_text_(value);
         }
 
         void labelTextChanged(juce::Label* label_that_has_changed) override {

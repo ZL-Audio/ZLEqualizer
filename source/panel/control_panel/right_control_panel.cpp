@@ -114,12 +114,12 @@ namespace zlpanel {
             addAndMakeVisible(l);
         }
 
-        freq_slider_.setPrecision(3);
+        freq_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k1K, {2, 1, 0, 1, 0, 0}});
         freq_slider_.permitted_characters_ = "-0123456789.kK#ABCDEFG";
         freq_slider_.string_formatter_ = freq_note::getFrequencyFromNote;
         addAndMakeVisible(freq_slider_);
 
-        q_slider_.setPrecision(3);
+        q_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k1K, {2, 1, 0, 1, 0, 0}});
         addAndMakeVisible(q_slider_);
 
         ftype_box_.addMouseListener(this, false);

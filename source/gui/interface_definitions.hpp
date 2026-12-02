@@ -74,6 +74,11 @@ namespace zlgui {
         kFlat
     };
 
+    enum class ValueStyle {
+        kNormal,
+        kCompact
+    };
+
     enum SensitivityIdx {
         kMouseWheel,
         kMouseWheelFine,
@@ -156,6 +161,14 @@ namespace zlgui {
 
         UIStyle getUIStyle() const {
             return ui_style_;
+        }
+
+        void setValueStyle(const ValueStyle style) {
+            value_style_ = style;
+        }
+
+        ValueStyle getValueStyle() const {
+            return value_style_;
         }
 
         juce::Colour getTextColour() const {
@@ -281,6 +294,7 @@ namespace zlgui {
         float font_scale_{9.f};
         float static_font_size_{0.f};
         UIStyle ui_style_{UIStyle::kSoft};
+        ValueStyle value_style_{ValueStyle::kCompact};
         std::array<juce::Colour, static_cast<size_t>(ThemeColour::kCount)> theme_colours_;
         std::array<float, kSensitivityNum> wheel_sensitivity_{1.f, .12f, 1.f, .25f, 1.f, .25f, .5f};
         size_t rotary_style_id_{0};

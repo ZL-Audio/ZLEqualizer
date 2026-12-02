@@ -14,6 +14,7 @@ namespace zlpanel {
         p_ref_(p),
         base_(base), name_laf_(base.gui),
         ui_style_box_(zlstate::PUIStyle::kChoices, base.gui),
+        value_style_box_(zlstate::PValueStyle::kChoices, base.gui),
         refresh_rate_box_(zlstate::PTargetRefreshSpeed::kChoices, base.gui),
         fft_quality_box_(zlstate::PFFTQuality::kChoices, base.gui),
         fft_tilt_slider_("Tilt", base.gui),
@@ -37,6 +38,12 @@ namespace zlpanel {
         ui_style_label_.setLookAndFeel(&name_laf_);
         addAndMakeVisible(ui_style_label_);
         addAndMakeVisible(ui_style_box_);
+
+        value_style_label_.setText("Value Style", juce::dontSendNotification);
+        value_style_label_.setJustificationType(juce::Justification::centredRight);
+        value_style_label_.setLookAndFeel(&name_laf_);
+        addAndMakeVisible(value_style_label_);
+        addAndMakeVisible(value_style_box_);
 
         refresh_rate_label_.setText("Refresh Rate", juce::dontSendNotification);
         refresh_rate_label_.setJustificationType(juce::Justification::centredRight);
@@ -119,6 +126,7 @@ namespace zlpanel {
 
     void OtherUISettingPanel::loadSetting() {
         ui_style_box_.getBox().setSelectedItemIndex(static_cast<int>(base_.gui.getUIStyle()));
+        value_style_box_.getBox().setSelectedItemIndex(static_cast<int>(base_.gui.getValueStyle()));
         refresh_rate_box_.getBox().setSelectedItemIndex(static_cast<int>(base_.getRefreshRateID()));
         fft_quality_box_.getBox().setSelectedItemIndex(static_cast<int>(base_.getFFTQuality()));
         fft_tilt_slider_.getSlider().setValue(static_cast<double>(base_.getFFTExtraTilt()));
@@ -139,6 +147,7 @@ namespace zlpanel {
 
     void OtherUISettingPanel::saveSetting() {
         base_.gui.setUIStyle(static_cast<zlgui::UIStyle>(ui_style_box_.getBox().getSelectedItemIndex()));
+        base_.gui.setValueStyle(static_cast<zlgui::ValueStyle>(value_style_box_.getBox().getSelectedItemIndex()));
         base_.setRefreshRateID(static_cast<size_t>(refresh_rate_box_.getBox().getSelectedItemIndex()));
         base_.setFFTQuality(static_cast<size_t>(fft_quality_box_.getBox().getSelectedItemIndex()));
         base_.setFFTExtraTilt(static_cast<float>(fft_tilt_slider_.getSlider().getValue()));
@@ -159,6 +168,7 @@ namespace zlpanel {
 
     void OtherUISettingPanel::resetSetting() {
         base_.gui.setUIStyle(static_cast<zlgui::UIStyle>(zlstate::PUIStyle::kDefaultI));
+        base_.gui.setValueStyle(static_cast<zlgui::ValueStyle>(zlstate::PValueStyle::kDefaultI));
         base_.setRefreshRateID(zlstate::PTargetRefreshSpeed::kDefaultI);
         base_.setFFTQuality(zlstate::PFFTQuality::kDefaultI);
         base_.setFFTExtraTilt(zlstate::PFFTExtraTilt::kDefaultV);
@@ -183,7 +193,7 @@ namespace zlpanel {
         const auto padding = juce::roundToInt(base_.gui.getFontSize() * kPaddingScale * 3.f);
         const auto slider_height = juce::roundToInt(base_.gui.getFontSize() * kSliderHeightScale);
 
-        return 11 * padding + 10 * slider_height;
+        return 12 * padding + 11 * slider_height;
     }
 
     void OtherUISettingPanel::resized() {
@@ -198,6 +208,13 @@ namespace zlpanel {
             ui_style_label_.setBounds(local_bound.removeFromLeft(slider_width * 2));
             local_bound.removeFromLeft(padding);
             ui_style_box_.setBounds(local_bound.removeFromLeft(slider_width).reduced(0, padding / 3));
+        }
+        {
+            bound.removeFromTop(padding);
+            auto local_bound = bound.removeFromTop(slider_height);
+            value_style_label_.setBounds(local_bound.removeFromLeft(slider_width * 2));
+            local_bound.removeFromLeft(padding);
+            value_style_box_.setBounds(local_bound.removeFromLeft(slider_width).reduced(0, padding / 3));
         }
         {
             bound.removeFromTop(padding);

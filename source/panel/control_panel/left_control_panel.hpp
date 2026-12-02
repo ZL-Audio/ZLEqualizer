@@ -11,8 +11,12 @@
 
 #include "../../state/ui_state.hpp"
 
-#include "sub_left_control_panel.hpp"
+#include "../../PluginProcessor.hpp"
+#include "../../gui/gui.hpp"
+#include "../helper/helper.hpp"
 #include "../helper/freq_note.hpp"
+#include "../multilingual/tooltip_helper.hpp"
+#include "../background/panel_background.hpp"
 
 namespace zlpanel {
     class LeftControlPanel final : public juce::Component {
@@ -39,7 +43,42 @@ namespace zlpanel {
         zlgui::UIState& base_;
         zlgui::attachment::ComponentUpdater updater_;
 
-        SubLeftControlPanel sub_left_control_panel_;
+        PanelBackground control_background_;
+
+        zlgui::button::ClickButton close_button_;
+
+        zlgui::button::ClickButton bypass_button_;
+        std::atomic<float>* filter_status_ptr_{nullptr};
+
+        zlgui::label::NameLookAndFeel label_laf_;
+
+        juce::Label freq_label_;
+        juce::Label gain_label_;
+        juce::Label q_label_;
+
+        zlgui::button::ClickTextButton pass_scale_button_;
+        std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> pass_scale_button_attachment_;
+
+        zlgui::button::ClickButton left_button_;
+
+        juce::Label band_label_;
+
+        zlgui::button::ClickButton right_button_;
+
+        zlgui::combobox::CompactCombobox ftype_box_;
+        std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> ftype_attachment_;
+
+        zlgui::combobox::CompactCombobox slope_box_;
+        std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> slope_attachment_;
+
+        zlgui::combobox::CompactCombobox stereo_box_;
+        std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> stereo_attachment_;
+
+        zlgui::slider::TwoValueRotarySlider<false, false, false> q_slider_;
+        std::unique_ptr<zlgui::attachment::SliderAttachment<true>> q_attachment_;
+
+        zlgui::button::ClickButton dynamic_button_;
+        std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> dynamic_attachment_;
 
         std::atomic<float>& max_db_idx_ref_;
         float c_max_db_idx_{-1.f};
@@ -63,6 +102,16 @@ namespace zlpanel {
         int c_slope_{-1};
 
         bool dynamic_on_{false};
+
+        void enableSlope6(bool f);
+
+        void enableSlope(bool f);
+
+        void enableGain(bool f);
+
+        void showPassScale(bool f);
+
+        void enableQ(bool f);
 
         void updateGainSliderDraggingDistance();
 

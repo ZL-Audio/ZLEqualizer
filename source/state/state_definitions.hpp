@@ -317,6 +317,16 @@ namespace zlstate {
         static constexpr int kDefaultI = 1;
     };
 
+    class PValueStyle : public ChoiceParameters<PValueStyle> {
+    public:
+        static constexpr auto kID = "value_style";
+        static constexpr auto kName = "";
+        inline static const auto kChoices = juce::StringArray{
+            "Normal", "Compact"
+        };
+        static constexpr int kDefaultI = 1;
+    };
+
     class PWindowSizeFix : public ChoiceParameters<PWindowSizeFix> {
     public:
         static constexpr auto kID = "window_size_fix";
@@ -749,7 +759,7 @@ namespace zlstate {
 
     inline juce::AudioProcessorValueTreeState::ParameterLayout getStateParameterLayout() {
         juce::AudioProcessorValueTreeState::ParameterLayout layout;
-        layout.add(PWindowW::get(), PWindowH::get(), PUIStyle::get(), PWindowSizeFix::get(),
+        layout.add(PWindowW::get(), PWindowH::get(), PUIStyle::get(), PValueStyle::get(), PWindowSizeFix::get(),
                    PFontMode::get(), PFontScale::get(), PStaticFontSize::get(),
                    PWheelSensitivity::get(), PWheelFineSensitivity::get(), PWheelShiftReverse::get(),
                    PSliderSensitivity::get(), PSliderFineSensitivity::get(),
