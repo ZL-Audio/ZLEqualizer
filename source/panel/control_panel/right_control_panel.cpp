@@ -101,10 +101,22 @@ namespace zlpanel {
             addAndMakeVisible(box);
         }
 
-        addAndMakeVisible(th_slider_);
-        addAndMakeVisible(knee_slider_);
-        addAndMakeVisible(attack_slider_);
-        addAndMakeVisible(release_slider_);
+        for (auto& s : {&th_slider_, &knee_slider_}) {
+            if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
+                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
+            } else {
+                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {1, 1, 0, 0, 1, 0}});
+            }
+            addAndMakeVisible(s);
+        }
+        for (auto& s : {&attack_slider_, &release_slider_}) {
+            if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
+                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
+            } else {
+                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 1, 0, 0, 1, 0}});
+            }
+            addAndMakeVisible(s);
+        }
 
         label_laf_.setFontScale(1.5f);
         for (auto& l : {&freq_label_, &q_label_}) {

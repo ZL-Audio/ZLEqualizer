@@ -135,8 +135,6 @@ namespace zlpanel {
             addAndMakeVisible(box);
         }
 
-        addAndMakeVisible(q_slider_);
-
         dynamic_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(dynamic_button_);
         dynamic_button_.getButton().onClick = [this]() {
@@ -153,9 +151,28 @@ namespace zlpanel {
 
         freq_slider_.permitted_characters_ = "-0123456789.kK#ABCDEFGabcdefg";
         freq_slider_.string_formatter_ = freq_note::getFrequencyFromNote;
+        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
+            freq_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {3, 2, 1, 0, 1, 0}});
+        } else {
+            freq_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 1, 0, 0, 1, 0}});
+        }
         addAndMakeVisible(freq_slider_);
+
         gain_slider_.setShowSlider2(false);
+        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
+            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
+        } else {
+            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {1, 1, 0, 0, 1, 0}});
+        }
         addAndMakeVisible(gain_slider_);
+
+        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
+            q_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {3, 2, 1, 0, 1, 0}});
+        } else {
+            q_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 1, 0, 0, 1, 0}});
+        }
+        addAndMakeVisible(q_slider_);
+
         pass_scale_slider_.setEditable(false);
         addChildComponent(pass_scale_slider_);
 

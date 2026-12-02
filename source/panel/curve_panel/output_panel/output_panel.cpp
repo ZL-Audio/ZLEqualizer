@@ -82,6 +82,11 @@ namespace zlpanel {
         addAndMakeVisible(scale_label_);
 
         gain_slider_.setComponentID(zlp::POutputGain::kID);
+        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
+            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
+        } else {
+            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {1, 1, 0, 0, 1, 0}});
+        }
         addAndMakeVisible(gain_slider_);
 
         scale_slider_.setComponentID(zlp::PGainScale::kID);
