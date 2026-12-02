@@ -62,17 +62,6 @@ namespace zldsp::filter {
         }
 
         template <FilterType type>
-        static std::array<Vec, 5> getCoefficients(const GainTerms& gain, const double* cache) {
-            if constexpr (type == kPeak) {
-                return getPreparedCoefficients<type>(gain, cache, cache + 2);
-            } else {
-                const auto a = Coeff::template getCachedShelfShape<type>(cache);
-                const double warp[]{a.r, a.s}, damping[]{a.l, a.n};
-                return getPreparedCoefficients<type>(gain, warp, damping);
-            }
-        }
-
-        template <FilterType type>
         static std::array<Vec, 5> getPreparedCoefficients(const GainTerms& gain, const double* warp,
                                                           const double* damping) {
             const auto num = factor<type>(gain.alpha, warp, damping);

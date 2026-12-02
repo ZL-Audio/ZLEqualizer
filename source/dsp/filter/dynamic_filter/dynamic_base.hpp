@@ -59,6 +59,16 @@ namespace zldsp::filter {
         FilterType filter_{};
         zldsp::filter::DynamicSideHandler<FloatType>& handler_;
 
+        template <bool dynamic_bypass>
+        void prepareDynamicCoeffs() {
+            if constexpr (dynamic_bypass) {
+                filter_.template setGain<true>(handler_.getBaseGain());
+            }
+            const bool snap_freq_q = filter_.isFreqQSmoothing();
+            if (snap_freq_q) { filter_.skipSmooth(); }
+            if (snap_freq_q || dynamic_bypass) { filter_.updateCoeffs(); }
+        }
+
         /**
          * process the incoming audio buffer
          * @param main_buffer
@@ -69,22 +79,11 @@ namespace zldsp::filter {
         void process(std::span<FloatType*> main_buffer, std::span<FloatType*> side_buffer,
                      const size_t num_samples) {
             if constexpr (dynamic_on) {
-                if constexpr (dynamic_bypass) {
-                    filter_.template setGain<true>(handler_.getBaseGain());
-                    filter_.updateCoeffs();
-                }
-                // apply frequency and Q targets and refresh both coefficients and the dynamic cache
-                if (filter_.isFreqQSmoothing()) {
-                    filter_.skipSmooth();
-                    filter_.updateCoeffs();
-                    filter_.cacheDynPara();
-                } else {
-                    filter_.ensureDynCache();
-                }
+                prepareDynamicCoeffs<dynamic_bypass>();
                 // calculate portion using SIMD
                 handler_.process(side_buffer, num_samples);
-                const auto flat_filter = filter_.getFilterType() == kFlatTilt
-                    || filter_.getFilterType() == kFlatGain;
+                const auto type = filter_.getFilterType();
+                const bool flat_filter = type == kFlatTilt || type == kFlatGain;
                 const size_t gain_num = flat_filter || filter_.getOrder() < 3 ? 1 : filter_.getOrder() / 2;
                 switch (handler_.getFollower().getSState()) {
                 case zldsp::compressor::SState::kOff: {
@@ -106,7 +105,10 @@ namespace zldsp::filter {
                     break;
                 }
                 }
-                if (filter_.getFilterNum() > 0) {
+                if (filter_.getFilterNum() > 0 && num_samples > 0) {
+                    if constexpr (!dynamic_bypass) {
+                        if (type != kFlatGain) { filter_.ensureDynCache(); }
+                    }
                     const auto order = flat_filter ? 0 : filter_.getOrder();
                     if (order == 2) {
                         internalProcess<2, bypass, dynamic_bypass>(main_buffer, side_buffer, num_samples);

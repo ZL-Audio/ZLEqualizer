@@ -141,17 +141,6 @@ namespace zldsp::filter {
             this->designCoeffs();
         }
 
-        void cacheDynPara() override {
-            cacheDyn(this->c_filter_type_, this->c_order_, this->c_freq_.getTarget(),
-                     this->sample_rate_, this->c_q_.getTarget());
-        }
-
-        void cacheDyn(const FilterType filterType, const size_t n,
-                      const double f, const double fs, const double q0) {
-            FilterDesign::updateCache<Coeff>(filterType, n, f, fs, q0, this->cache_.data());
-            this->dyn_cache_dirty_ = false;
-        }
-
         void updateGainLinear(const FloatType g_linear_sqrt) {
             FilterDesign::updateGainLinear<Coeff>(this->c_filter_type_, this->c_order_,
                                                   static_cast<double>(g_linear_sqrt),

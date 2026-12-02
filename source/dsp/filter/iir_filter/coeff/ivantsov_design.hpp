@@ -323,46 +323,6 @@ namespace zldsp::filter::ivantsov {
             return peak(g * g, cache[0], cache[1], cache[2], cache[3]);
         }
 
-        // standalone caches use negative first entry to distinguish from prepared banks (R > 0)
-        static void update1ShelfDynamicCache(const double x, double* cache) { cache[0] = -std::abs(x); }
-        static void update2ShelfDynamicCache(const double x, const double q, double* cache) {
-            cache[0] = -std::abs(getWrappingR0(x));
-            cache[1] = frequencyCoord(x);
-            cache[2] = q;
-        }
-        template <FilterType type>
-        static Shape getCachedShelfShape(const double* cache) {
-            if (!std::signbit(cache[0])) { return {cache[0], cache[1], cache[2], cache[3]}; }
-            const double q = cache[2];
-            auto a = makeShapeFromBase({-cache[0], kS0}, cache[1], q, weights<type>());
-            const auto inv_q2 = 1.0 / (q * q);
-            a.l *= inv_q2;
-            a.n *= inv_q2;
-            return a;
-        }
-        template <FilterType type>
-        static auto get1CachedShelf(const double g, const double* cache) {
-            return std::signbit(cache[0]) ? firstShelfAt<type>(-cache[0], g) : firstShelf<type>(g, cache[0], cache[1]);
-        }
-        static auto get1LowShelfWithCache(const double g, const double* cache) {
-            return get1CachedShelf<kLowShelf>(g, cache);
-        }
-        static auto get2LowShelfWithCache(const double g, const double* cache) {
-            return shelf<kLowShelf>(g, getCachedShelfShape<kLowShelf>(cache));
-        }
-        static auto get1HighShelfWithCache(const double g, const double* cache) {
-            return get1CachedShelf<kHighShelf>(g, cache);
-        }
-        static auto get2HighShelfWithCache(const double g, const double* cache) {
-            return shelf<kHighShelf>(g, getCachedShelfShape<kHighShelf>(cache));
-        }
-        static auto get1TiltShelfWithCache(const double g, const double* cache) {
-            return get1CachedShelf<kTiltShelf>(g, cache);
-        }
-        static auto get2TiltShelfWithCache(const double g, const double* cache) {
-            return shelf<kTiltShelf>(g, getCachedShelfShape<kTiltShelf>(cache));
-        }
-
         template <FilterType type>
         static auto get1PreparedShelf(const double g, const double* warp) {
             return firstShelf<type>(g, warp[0], warp[1]);

@@ -193,16 +193,4 @@ namespace zldsp::filter::ivantsov {
         const auto y = s - r * gain;
         return dampedFactor(y, y * y, l * gain, n * gain);
     }
-
-    struct Core {
-        double v, d, pi_sq_term;
-    };
-
-    inline Core getCore(const double w2, const double zeta2) {
-        const auto z_term = 2.0 * zeta2 - 1.0;
-        const auto kappa = w2 * z_term + kSigmaSq;
-        const auto v = std::sqrt(std::abs(w2 * w2 + 2.0 * kSigmaSq * w2 * z_term + kSigmaSq * kSigmaSq));
-        const auto term = kPi * std::sqrt(std::abs(2.0 * (v + kappa)));
-        return {v, kPiSq + term + v, term};
-    }
 }

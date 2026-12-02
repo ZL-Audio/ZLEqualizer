@@ -172,17 +172,6 @@ namespace zldsp::filter {
             }
         }
 
-        void cacheDynPara() override {
-            cacheDyn(this->c_filter_type_, this->c_order_, this->c_freq_.getTarget(),
-                     this->sample_rate_, this->c_q_.getTarget());
-        }
-
-        void cacheDyn(const FilterType filterType, const size_t n,
-                      const double f, const double fs, const double q0) {
-            FilterDesign::updateCache<IvantsovCoeff>(filterType, n, f, fs, q0, this->cache_.data());
-            this->dyn_cache_dirty_ = false;
-        }
-
         void updateGainLinear(const FloatType g_linear_sqrt) {
             const double g = static_cast<double>(g_linear_sqrt);
             if (should_be_parallel_) {
@@ -207,10 +196,6 @@ namespace zldsp::filter {
 
         std::span<FloatType*> getParallelBuffer() {
             return parallel_buffers_pointers_;
-        }
-
-        FloatType getMultiplier() const {
-            return static_cast<FloatType>(parallel_multiplier_);
         }
 
     private:

@@ -304,10 +304,6 @@ namespace zldsp::filter::FilterDesign {
         return {PeakBanks::gainOnly};
     }
 
-    inline PeakBanks getPeakBanks(const double w0, const double q) {
-        return getPeakBanks(w0 * 48000.0, 48000.0, q);
-    }
-
     inline constexpr double kPeakShelfQ = std::numbers::sqrt2 / 2.0;
 
     // higher-order peaks use each shelf bank's own profile (kLowShelf / kHighShelf)

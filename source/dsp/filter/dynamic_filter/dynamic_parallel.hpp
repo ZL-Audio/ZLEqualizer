@@ -50,18 +50,7 @@ namespace zldsp::filter {
                 // processPre fills one scratch channel per routed input.
                 const auto wet_channels = this->filter_.getParallelBuffer().first(main_buffer.size());
                 if constexpr (dynamic_on) {
-                    if constexpr (dynamic_bypass) {
-                        this->filter_.template setGain<true>(this->handler_.getBaseGain());
-                        this->filter_.updateCoeffs();
-                    }
-                    // make sure that freq, q, and dynamic cache are up to date
-                    if (this->filter_.isFreqQSmoothing()) {
-                        this->filter_.skipSmooth();
-                        this->filter_.updateCoeffs();
-                        this->filter_.cacheDynPara();
-                    } else {
-                        this->filter_.ensureDynCache();
-                    }
+                    this->template prepareDynamicCoeffs<dynamic_bypass>();
                     // calculate sidechain envelope portion
                     this->handler_.process(side_buffer, num_samples);
                     switch (this->handler_.getFollower().getSState()) {
