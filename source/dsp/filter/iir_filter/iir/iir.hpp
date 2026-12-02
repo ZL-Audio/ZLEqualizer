@@ -29,8 +29,9 @@ namespace zldsp::filter {
         static_assert(kFilterSize >= 1, "kFilterSize must hold at least one section.");
 
     public:
-        static constexpr size_t kCacheCapacity = std::max<size_t>(kFilterSize * 3 + 1,
-                                                                  FilterDesign::kMaxFlatShelfCacheSize);
+        // A two-bank peak uses one section per order. Flat Tilt sizes its cache by sample rate.
+        static constexpr size_t kCacheCapacity = std::max(FilterDesign::maxRequiredCacheSize(kPeak, kFilterSize),
+                                                          FilterDesign::kMaxFlatShelfCacheSize);
 
         IIR() = default;
 
