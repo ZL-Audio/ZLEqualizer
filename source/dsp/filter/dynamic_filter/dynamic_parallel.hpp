@@ -47,6 +47,8 @@ namespace zldsp::filter {
         void processDynamic(std::span<FloatType*> main_buffer, std::span<FloatType*> side_buffer,
                             const size_t num_samples) {
             if (this->filter_.getShouldBeParallel()) {
+                // processPre fills one scratch channel per routed input.
+                const auto wet_channels = this->filter_.getParallelBuffer().first(main_buffer.size());
                 if constexpr (dynamic_on) {
                     if constexpr (dynamic_bypass) {
                         this->filter_.template setGain<true>(this->handler_.getBaseGain());
@@ -91,13 +93,11 @@ namespace zldsp::filter {
                             }
                             this->filter_.template process<true>(main_buffer, num_samples);
                         } else if constexpr (dynamic_bypass) {
-                            this->filter_.template process<false>(this->filter_.getParallelBuffer(), num_samples);
+                            this->filter_.template process<false>(wet_channels, num_samples);
                         } else {
                             // wet filter is gain-independent: run fixed block once, then scale by (g[i] - 1)
-                            const auto parallel_buffer = this->filter_.getParallelBuffer();
-                            this->filter_.processWetUnscaled(parallel_buffer, num_samples);
-                            for (size_t chan = 0; chan < parallel_buffer.size(); ++chan) {
-                                auto* wet = parallel_buffer[chan];
+                            this->filter_.processWetUnscaled(wet_channels, num_samples);
+                            for (auto* wet : wet_channels) {
                                 for (size_t i = 0; i < num_samples; ++i) {
                                     const double g_sqrt = static_cast<double>(side_p[i]);
                                     wet[i] = static_cast<FloatType>(static_cast<double>(wet[i]) * (g_sqrt * g_sqrt - 1.0));
@@ -110,7 +110,7 @@ namespace zldsp::filter {
                     if constexpr (bypass) {
                         this->filter_.template process<true>(main_buffer, num_samples);
                     } else {
-                        this->filter_.template process<false>(this->filter_.getParallelBuffer(), num_samples);
+                        this->filter_.template process<false>(wet_channels, num_samples);
                     }
                 }
             } else {
