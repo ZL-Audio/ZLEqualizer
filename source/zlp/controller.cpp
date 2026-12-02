@@ -88,11 +88,9 @@ namespace zlp {
             parallel_filters_[i].getFilter().updateParas(filter_paras_[i]);
             side_filters_[i].prepare(sample_rate, 2, max_num_samples);
             side_filters_[i].updateParas(side_filter_paras_[i]);
-            res_ideals_[i].prepare(sample_rate);
-            res_ideals_[i].setScale(c_scales_[i]);
-            res_tdfs_[i].setScale<true>(c_scales_[i]);
-            res_tdfs_[i].prepare(sample_rate, 1, 0);
         }
+        res_ideal_.prepare(sample_rate);
+        res_tdf_.prepare(sample_rate, 0, 0);
         match_stereo_fir_.prepare(sample_rate);
         mixed_stereo_fir_.prepare(sample_rate);
         zero_stereo_fir_.prepare(sample_rate);
@@ -389,68 +387,50 @@ namespace zlp {
     }
 
     void Controller::prepareCorrection() {
-        for (const auto& idx : correction_on_total_) {
-            if (res_update_flags_[idx]) {
-                res_tdfs_[idx].setScale<true>(c_scales_[idx]);
-                res_ideals_[idx].setScale(c_scales_[idx]);
-                res_tdfs_[idx].forceUpdate(filter_paras_[idx]);
-                res_ideals_[idx].forceUpdate(filter_paras_[idx]);
-            }
-        }
+        zldsp::filter::CorrectionCalculator<kBandNum, kFilterSize>* calculator = nullptr;
+        StereoFIRProcessor<double>* fir_processor = nullptr;
         switch (c_filter_structure_) {
         case kMatched: {
-            match_calculator_.update(res_tdfs_, res_ideals_, correction_on_total_, res_update_flags_);
+            calculator = &match_calculator_;
+            fir_processor = &match_stereo_fir_;
             break;
         }
         case kMixed: {
-            mixed_calculator_.update(res_tdfs_, res_ideals_, correction_on_total_, res_update_flags_);
+            calculator = &mixed_calculator_;
+            fir_processor = &mixed_stereo_fir_;
             break;
         }
         case kZero: {
-            zero_calculator_.update(res_tdfs_, res_ideals_, correction_on_total_, res_update_flags_);
+            calculator = &zero_calculator_;
+            fir_processor = &zero_stereo_fir_;
             break;
         }
         case kMinimum:
         case kSVF:
         case kParallel: {
-            break;
+            return;
         }
         }
+
         bool needs_update = force_update_correction_;
         force_update_correction_ = false;
-        for (const size_t& i : correction_on_total_) {
-            if (res_update_flags_[i]) {
+        for (const size_t idx : correction_on_total_) {
+            if (res_update_flags_[idx]) {
+                res_tdf_.setScale<true>(c_scales_[idx]);
+                res_ideal_.setScale(c_scales_[idx]);
+                res_tdf_.forceUpdate(filter_paras_[idx]);
+                res_ideal_.forceUpdate(filter_paras_[idx]);
+                calculator->update(idx, res_tdf_, res_ideal_);
                 needs_update = true;
-                res_update_flags_[i] = false;
+                res_update_flags_[idx] = false;
             }
         }
 
         if (needs_update) {
-            switch (c_filter_structure_) {
-            case kMatched: {
-                match_stereo_fir_.updateCorrection(match_calculator_.getCorrectionsReal(),
-                                                   match_calculator_.getCorrectionsImag(),
-                                                   correction_on_indices_);
-                break;
-            }
-            case kMixed: {
-                mixed_stereo_fir_.updateCorrection(mixed_calculator_.getCorrectionsReal(),
-                                                   mixed_calculator_.getCorrectionsImag(),
-                                                   correction_on_indices_);
-                break;
-            }
-            case kZero: {
-                zero_stereo_fir_.updateCorrection(zero_calculator_.getCorrectionsReal(),
-                                                  zero_calculator_.getCorrectionsImag(),
-                                                  correction_on_indices_);
-                break;
-            }
-            case kMinimum:
-            case kSVF:
-            case kParallel: {
-                break;
-            }
-            }
+            fir_processor->updateCorrection(calculator->getCorrectionsReal(),
+                                            calculator->getCorrectionsImag(),
+                                            calculator->getBandStride(),
+                                            correction_on_indices_);
         }
     }
 

@@ -35,13 +35,13 @@ namespace zldsp::filter {
     private:
         std::vector<float> decays_{};
 
-        void updateCorrection(const size_t idx) override {
+        void updateCorrection() override {
             const auto& proto_real{CorrectionCalculator<kFilterNum, kFilterSize>::proto_real_};
             const auto& proto_imag{CorrectionCalculator<kFilterNum, kFilterSize>::proto_imag_};
             const auto& biquad_real{CorrectionCalculator<kFilterNum, kFilterSize>::biquad_real_};
             const auto& biquad_imag{CorrectionCalculator<kFilterNum, kFilterSize>::biquad_imag_};
-            auto& corr_real{CorrectionCalculator<kFilterNum, kFilterSize>::corrections_real_[idx]};
-            auto& corr_imag{CorrectionCalculator<kFilterNum, kFilterSize>::corrections_imag_[idx]};
+            auto& corr_real{CorrectionCalculator<kFilterNum, kFilterSize>::correction_real_};
+            auto& corr_imag{CorrectionCalculator<kFilterNum, kFilterSize>::correction_imag_};
             const auto min_mag_sq = CorrectionCalculator<kFilterNum, kFilterSize>::kMinMagSqr;
             // decay region
             for (size_t w_idx = kStartDecayIdx; w_idx < kEndDecayIdx; ++w_idx) {

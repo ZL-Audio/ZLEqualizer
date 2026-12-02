@@ -13,6 +13,7 @@
 #include <memory>
 #include <span>
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 
 #include "../dsp/fft/zldsp_fft_include.hpp"
@@ -91,9 +92,15 @@ namespace zlp {
             }
         }
 
-        void updateCorrection(std::span<zldsp::vector::aligned_vector<float>> calculators_real,
-                              std::span<zldsp::vector::aligned_vector<float>> calculators_imag,
+        void updateCorrection(const std::span<const float> calculators_real,
+                              const std::span<const float> calculators_imag,
+                              const size_t band_stride,
                               const std::array<std::vector<size_t>, 5> &on_indices) {
+            [[maybe_unused]] constexpr size_t kVectorAlign = lanes * sizeof(float);
+            assert(band_stride >= num_bin_);
+            assert((band_stride * sizeof(float)) % kVectorAlign == 0);
+            assert(hwy::IsAligned(calculators_real.data(), kVectorAlign));
+            assert(hwy::IsAligned(calculators_imag.data(), kVectorAlign));
             for (size_t type = 0; type < 5; ++type) {
                 if (on_indices[type].empty()) {
                     std::ranges::fill(correction_real_[type], 1.f);
@@ -102,14 +109,18 @@ namespace zlp {
                 }
                 bool is_first = true;
                 for (const size_t &idx: on_indices[type]) {
+                    assert((idx + 1) * band_stride <= calculators_real.size());
+                    assert((idx + 1) * band_stride <= calculators_imag.size());
+                    const float * const band_real = calculators_real.data() + idx * band_stride;
+                    const float * const band_imag = calculators_imag.data() + idx * band_stride;
                     if (is_first) {
-                        zldsp::vector::copy(correction_real_[type].data(), calculators_real[idx].data(), num_bin_);
-                        zldsp::vector::copy(correction_imag_[type].data(), calculators_imag[idx].data(), num_bin_);
+                        zldsp::vector::copy(correction_real_[type].data(), band_real, num_bin_);
+                        zldsp::vector::copy(correction_imag_[type].data(), band_imag, num_bin_);
                         is_first = false;
                     } else {
                         for (size_t i = 0; i < num_bin_ - 1; i += lanes) {
-                            const auto t_real_v = hn::Load(d, calculators_real[idx].data() + i);
-                            const auto t_imag_v = hn::Load(d, calculators_imag[idx].data() + i);
+                            const auto t_real_v = hn::Load(d, band_real + i);
+                            const auto t_imag_v = hn::Load(d, band_imag + i);
                             const auto cor_real_v = hn::Load(d, correction_real_[type].data() + i);
                             const auto cor_imag_v = hn::Load(d, correction_imag_[type].data() + i);
 
@@ -119,8 +130,8 @@ namespace zlp {
                             hn::Store(out_real_v, d, correction_real_[type].data() + i);
                             hn::Store(out_imag_v, d, correction_imag_[type].data() + i);
                         }
-                        const auto nyq_t_real = calculators_real[idx].back();
-                        const auto nyq_t_imag = calculators_imag[idx].back();
+                        const auto nyq_t_real = band_real[num_bin_ - 1];
+                        const auto nyq_t_imag = band_imag[num_bin_ - 1];
                         const auto nyq_c_real = correction_real_[type].back();
                         const auto nyq_c_imag = correction_imag_[type].back();
                         correction_real_[type].back() = nyq_c_real * nyq_t_real - nyq_c_imag * nyq_t_imag;

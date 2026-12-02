@@ -378,9 +378,9 @@ namespace zlp {
         std::vector<size_t> correction_on_total_{};
         std::array<std::vector<size_t>, 5> correction_on_indices_{};
         size_t correction_mask_{0};
-        // filters for calculating prototype response and biquad response
-        std::array<zldsp::filter::Ideal<float, kFilterSize>, kBandNum> res_ideals_{};
-        std::array<zldsp::filter::TDF<float, kFilterSize>, kBandNum> res_tdfs_{};
+        // reusable filter pair for calculating prototype response and biquad response
+        zldsp::filter::Ideal<float, kFilterSize> res_ideal_{};
+        zldsp::filter::TDF<float, kFilterSize> res_tdf_{};
         // match correction
         std::unique_ptr<zldsp::fft::RFFT<float>> match_fft_;
         zldsp::filter::MatchCalculator<kBandNum, kFilterSize> match_calculator_;
