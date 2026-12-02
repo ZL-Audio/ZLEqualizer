@@ -10,6 +10,7 @@
 #pragma once
 
 #include <complex>
+#include <cstdint>
 #include <limits>
 #include "../helpers.hpp"
 #include "../iir_filter/coeff/ivantsov_common.hpp"
@@ -28,13 +29,13 @@ namespace zldsp::filter::scaled_pass {
     };
 
     struct Coefficients {
-        static constexpr size_t kMaxOrder = 16, kMaxTail = 64, kMaxKnee = 13;
+        static constexpr size_t kMaxOrder = 16, kMaxTail = 16, kMaxKnee = 13;
         static constexpr size_t kMaxFirst = kMaxTail + 1;
         static constexpr size_t kMaxSecond = kMaxOrder / 2 + kMaxKnee;
 
         size_t first_count{}, second_count{}, group_count{};
-        std::array<size_t, kMaxFirst> first_groups{};
-        std::array<size_t, kMaxSecond> second_groups{};
+        std::array<uint8_t, kMaxFirst> first_groups{};
+        std::array<uint8_t, kMaxSecond> second_groups{};
         std::array<std::array<double, 3>, kMaxFirst> first{};
         std::array<std::array<double, 5>, kMaxSecond> second{};
 

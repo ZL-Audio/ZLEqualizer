@@ -16,9 +16,6 @@
 #include "../../../vector/vector.hpp"
 #include "../iir/iir.hpp"
 #include "../iir/iir_processor.hpp"
-#if ZL_ENABLE_FILTER_SCALED_PASS
-#include "../../scaled_pass/state.hpp"
-#endif
 #include "../tdf/tdf_base.hpp"
 #include "../coeff/ivantsov_coeff.hpp"
 
@@ -36,18 +33,12 @@ namespace zldsp::filter {
         Parallel() = default;
 
         void reset() override {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            scaled_state_.reset();
-#endif
             std::ranges::fill(s1s_, 0.0);
             std::ranges::fill(s2s_, 0.0);
         }
 
         void prepare(const double sample_rate, const size_t num_channels, const size_t max_num_samples) override {
             IIR<kFilterSize, IvantsovCoeff>::prepareSampleRate(sample_rate);
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            scaled_state_.prepare(num_channels);
-#endif
             s1s_.assign(num_channels * kFilterSize, 0.0);
             s2s_.assign(num_channels * kFilterSize, 0.0);
             parallel_buffers_.resize(num_channels);
@@ -90,17 +81,6 @@ namespace zldsp::filter {
 
         template <int order, bool bypass = false, bool smooth = false, bool is_parallel = false>
         void processParallel(std::span<FloatType*> buffer, const size_t num_samples) {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if constexpr (order == 0 && !smooth && !is_parallel) {
-                if (isScaledPass(this->c_filter_type_)) {
-                    if (num_samples > 0 && !buffer.empty()) {
-                        scaled_state_.template processBlock<bypass>(
-                            this->getScaledProcessingCoefficients(), buffer, num_samples);
-                    }
-                    return;
-                }
-            }
-#endif
             if constexpr (order == 2 && !smooth) {
                 if (this->getProcessingOrder() == 2 && this->current_filter_num_ == 1
                     && Processor::template processSingle<bypass, is_parallel>(
@@ -212,11 +192,6 @@ namespace zldsp::filter {
 
         template <int order>
         double processSampleDouble(const size_t channel, double sample) {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(this->c_filter_type_)) {
-                return scaled_state_.process(this->getScaledProcessingCoefficients(), channel, sample);
-            }
-#endif
             const size_t channel_offset = channel * kFilterSize;
             if constexpr (order == 1) {
                 return Processor::processFirstOrder(sample, s1s_[channel_offset], this->coeffs_[0]);
@@ -238,9 +213,6 @@ namespace zldsp::filter {
             return sample;
         }
 
-#if ZL_ENABLE_FILTER_SCALED_PASS
-        scaled_pass::State scaled_state_{};
-#endif
         std::vector<double> s1s_{};
         std::vector<double> s2s_{};
         std::vector<std::vector<FloatType>> parallel_buffers_;

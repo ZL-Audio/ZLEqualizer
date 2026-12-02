@@ -20,6 +20,7 @@
 #include "../dsp/filter/dynamic_filter/dynamic_tdf.hpp"
 #include "../dsp/filter/dynamic_filter/dynamic_svf.hpp"
 #include "../dsp/filter/dynamic_filter/dynamic_parallel.hpp"
+#include "../dsp/filter/scaled_pass/scaled_pass.hpp"
 #include "../dsp/filter/gain_compensation/gain_compensation.hpp"
 
 #include "../dsp/filter/fir_filter/match_correction/match_calculator.hpp"
@@ -362,6 +363,8 @@ namespace zlp {
                     zldsp::filter::DynamicParallel<double, kFilterSize>{std::get<Is>(dynamic_side_handlers_)}...
                 };
             }(std::make_index_sequence<std::tuple_size_v<decltype(dynamic_side_handlers_)>>());
+        // standalone scaled low/high-pass filters shared across all filter structures
+        std::array<zldsp::filter::ScaledPass<double>, kBandNum> scaled_pass_filters_{};
         // side-buffer
         std::array<std::vector<double>, 2> side_buffers{};
         std::vector<double*> side_copy_pointers_{};
@@ -381,6 +384,8 @@ namespace zlp {
         // reusable filter pair for calculating prototype response and biquad response
         zldsp::filter::Ideal<float, kFilterSize> res_ideal_{};
         zldsp::filter::TDF<float, kFilterSize> res_tdf_{};
+        zldsp::filter::scaled_pass::Designer<zldsp::filter::IvantsovCoeff> res_scaled_tdf_{};
+        double sample_rate_{48000.0};
         // match correction
         std::unique_ptr<zldsp::fft::RFFT<float>> match_fft_;
         zldsp::filter::MatchCalculator<kBandNum, kFilterSize> match_calculator_;

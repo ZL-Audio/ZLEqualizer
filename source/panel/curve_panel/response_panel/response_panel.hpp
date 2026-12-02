@@ -94,7 +94,7 @@ namespace zlpanel {
         std::vector<float> xs_;
 
         std::array<zldsp::filter::Ideal<float, zlp::Controller::kFilterSize>, zlp::kBandNum> ideal_{};
-        std::array<zldsp::filter::Ideal<float, zlp::Controller::kFilterSize / 2>, zlp::kBandNum> side_ideal_{};
+        std::array<zldsp::filter::Ideal<float, zlp::Controller::kFilterSize / 2, false>, zlp::kBandNum> side_ideal_{};
 
         std::array<zldsp::vector::aligned_vector<float>, zlp::kBandNum> base_mags_;
         std::array<zldsp::vector::aligned_vector<float>, zlp::kBandNum> target_mags_;

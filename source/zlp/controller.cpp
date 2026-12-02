@@ -64,6 +64,7 @@ namespace zlp {
     }
 
     void Controller::prepare(const double sample_rate, const size_t max_num_samples) {
+        sample_rate_ = sample_rate;
         c_filter_structure_ = kMinimum;
 
         side_buffers[0].resize(max_num_samples);
@@ -77,15 +78,18 @@ namespace zlp {
 
         for (size_t i = 0; i < kBandNum; ++i) {
             dynamic_side_handlers_[i].prepare(sample_rate, 41. / 1000.);
-            tdf_filters_[i].getFilter().setScale<true>(c_scales_[i]);
-            svf_filters_[i].getFilter().setScale<true>(c_scales_[i]);
-            parallel_filters_[i].getFilter().setScale<true>(c_scales_[i]);
             tdf_filters_[i].prepare(sample_rate, 2, max_num_samples);
-            tdf_filters_[i].getFilter().updateParas(filter_paras_[i]);
             svf_filters_[i].prepare(sample_rate, 2, max_num_samples);
-            svf_filters_[i].getFilter().updateParas(filter_paras_[i]);
             parallel_filters_[i].prepare(sample_rate, 2, max_num_samples);
-            parallel_filters_[i].getFilter().updateParas(filter_paras_[i]);
+            scaled_pass_filters_[i].setScale<true>(c_scales_[i]);
+            scaled_pass_filters_[i].prepare(sample_rate, 2);
+            if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
+                scaled_pass_filters_[i].forceUpdate(filter_paras_[i]);
+            } else {
+                tdf_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                svf_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                parallel_filters_[i].getFilter().updateParas(filter_paras_[i]);
+            }
             side_filters_[i].prepare(sample_rate, 2, max_num_samples);
             side_filters_[i].updateParas(side_filter_paras_[i]);
         }
@@ -191,6 +195,7 @@ namespace zlp {
                 tdf_filters_[i].reset();
                 svf_filters_[i].reset();
                 parallel_filters_[i].reset();
+                scaled_pass_filters_[i].reset();
             }
             // update lr/ms on flags as they might be changed by corrections
             is_lr_on_ = !not_off_indices_[1].empty() || !not_off_indices_[2].empty();
@@ -274,15 +279,38 @@ namespace zlp {
                 if (!c_dynamic_on_[i]) {
                     current_gains_[i].store(filter_paras_[i].gain, std::memory_order::relaxed);
                 }
-                if (c_filter_structure_ == kSVF) {
-                    svf_filters_[i].getFilter().setScale(c_scales_[i]);
-                    svf_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                const bool was_scaled = zldsp::filter::isScaledPass(filter_type);
+                const bool is_scaled = zldsp::filter::isScaledPass(filter_paras_[i].filter_type);
+                if (is_scaled) {
+                    if (!was_scaled) {
+                        scaled_pass_filters_[i].setScale<true>(c_scales_[i]);
+                        scaled_pass_filters_[i].forceUpdate(filter_paras_[i]);
+                        scaled_pass_filters_[i].reset();
+                    } else {
+                        scaled_pass_filters_[i].setScale(c_scales_[i]);
+                        scaled_pass_filters_[i].updateParas(filter_paras_[i]);
+                    }
+                } else if (c_filter_structure_ == kSVF) {
+                    if (was_scaled) {
+                        svf_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
+                        svf_filters_[i].reset();
+                    } else {
+                        svf_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                    }
                 } else if (c_filter_structure_ == kParallel) {
-                    parallel_filters_[i].getFilter().setScale(c_scales_[i]);
-                    parallel_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                    if (was_scaled) {
+                        parallel_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
+                        parallel_filters_[i].reset();
+                    } else {
+                        parallel_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                    }
                 } else {
-                    tdf_filters_[i].getFilter().setScale(c_scales_[i]);
-                    tdf_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                    if (was_scaled) {
+                        tdf_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
+                        tdf_filters_[i].reset();
+                    } else {
+                        tdf_filters_[i].getFilter().updateParas(filter_paras_[i]);
+                    }
                 }
                 res_update_flags_[i] = true;
             }
@@ -416,11 +444,19 @@ namespace zlp {
         force_update_correction_ = false;
         for (const size_t idx : correction_on_total_) {
             if (res_update_flags_[idx]) {
-                res_tdf_.setScale<true>(c_scales_[idx]);
-                res_ideal_.setScale(c_scales_[idx]);
-                res_tdf_.forceUpdate(filter_paras_[idx]);
-                res_ideal_.forceUpdate(filter_paras_[idx]);
-                calculator->update(idx, res_tdf_, res_ideal_);
+                const auto& para = filter_paras_[idx];
+                if (zldsp::filter::isScaledPass(para.filter_type)) {
+                    res_scaled_tdf_.update(para.filter_type, para.order, para.freq,
+                                           sample_rate_, para.q, c_scales_[idx]);
+                    res_ideal_.setScale(c_scales_[idx]);
+                    res_ideal_.forceUpdate(para);
+                    calculator->updateScaledPass(idx, res_scaled_tdf_.getCoefficients(),
+                                                 res_ideal_.getScaledCoefficients());
+                } else {
+                    res_tdf_.forceUpdate(para);
+                    res_ideal_.forceUpdate(para);
+                    calculator->update(idx, res_tdf_, res_ideal_);
+                }
                 needs_update = true;
                 res_update_flags_[idx] = false;
             }
@@ -807,7 +843,9 @@ namespace zlp {
                                               const std::span<double*> side_pointers2, const size_t num_samples) {
         for (const size_t& i : not_off_indices_[lrms_idx]) {
             if constexpr (should_check_parallel) {
-                if (dynamic_filters[i].getShouldBeParallel() != should_be_parallel) {
+                const bool is_parallel = !zldsp::filter::isScaledPass(filter_paras_[i].filter_type)
+                    && dynamic_filters[i].getShouldBeParallel();
+                if (is_parallel != should_be_parallel) {
                     continue;
                 }
             }
@@ -940,6 +978,12 @@ namespace zlp {
             }
         }
         // process the actual filter
+        if constexpr (!dynamic_on) {
+            if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
+                scaled_pass_filters_[i].template process<bypass>(main_pointers, num_samples);
+                return;
+            }
+        }
         dynamic_filters[i].template processDynamic<bypass, dynamic_on, dynamic_bypass>(
             main_pointers, side_copy_pointers_,
             num_samples);
@@ -982,6 +1026,9 @@ namespace zlp {
     template <bool is_pre>
     void Controller::processParallelOneBandPrePost(const size_t i,
                                                    std::span<double*> main_pointers, const size_t num_samples) {
+        if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
+            return;
+        }
         if constexpr (is_pre) {
             if (c_filter_status_[i] == kOn) {
                 parallel_filters_[i].processPre<false>(main_pointers, num_samples);

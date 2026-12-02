@@ -292,12 +292,14 @@ namespace zldsp::filter::scaled_pass {
                 }
             }
             if (context_changed || scale_changed) {
-                for (size_t i = 0; i < order + plan_.tail_count; ++i) {
+                for (size_t i = 0; i < order; ++i) {
                     numerators_[i] = Backend<Coeff>::getFactor(context_, hp, scale_.nodes[i], scale_.roots[i]);
                 }
                 for (size_t i = 0; i < plan_.tail_count; ++i) {
+                    const auto numerator = Backend<Coeff>::getFactor(
+                        context_, hp, scale_.nodes[order + i], scale_.roots[order + i]);
                     coefficients_.first[i] = Backend<Coeff>::getPassRatio(
-                        context_, numerators_[order + i], denominators_[i]);
+                        context_, numerator, denominators_[i]);
                 }
                 for (size_t i = 0; i < plan_.knee_count; ++i) {
                     coefficients_.second[i] = Backend<Coeff>::getPassPeak(
@@ -347,7 +349,7 @@ namespace zldsp::filter::scaled_pass {
         Coefficients coefficients_{};
         typename Backend<Coeff>::FrequencyState freq_state_{};
         Context context_{};
-        std::array<Factor, detail::kMaxFactors> numerators_{};
+        std::array<Factor, Coefficients::kMaxOrder> numerators_{};
         std::array<Factor, Coefficients::kMaxTail> denominators_{};
         std::array<double, 3> native_first_{};
         std::array<double, Coefficients::kMaxOrder / 2> native_qs_{};
@@ -362,16 +364,19 @@ namespace zldsp::filter::scaled_pass {
             coefficients_.first_groups.fill(0);
             coefficients_.second_groups.fill(0);
             for (size_t i = 0; i < plan_.tail_count; ++i) {
-                coefficients_.first_groups[i] = plan_.order == 1 ? 0 : (i % plan_.order) / 2;
+                coefficients_.first_groups[i] = static_cast<uint8_t>(
+                    plan_.order == 1 ? 0 : (i % plan_.order) / 2);
             }
             size_t peak{};
             for (size_t i = 0; i < plan_.family_count; ++i) {
                 const auto count = plan_.families[i].single ? 1 : 2 * plan_.families[i].panels;
-                for (size_t j = 0; j < count; ++j) { coefficients_.second_groups[peak++] = i; }
+                for (size_t j = 0; j < count; ++j) {
+                    coefficients_.second_groups[peak++] = static_cast<uint8_t>(i);
+                }
             }
             if (plan_.order > 1) {
                 for (size_t i = 0; i < plan_.native_count; ++i) {
-                    coefficients_.second_groups[plan_.knee_count + i] = i;
+                    coefficients_.second_groups[plan_.knee_count + i] = static_cast<uint8_t>(i);
                 }
             }
         }

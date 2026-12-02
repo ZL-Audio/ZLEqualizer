@@ -59,7 +59,7 @@ namespace zldsp::filter {
         /**
          * update the cached correction for a single band from a matching digital and prototype filter
          * call prepare before updating; the filter pair must have current coefficients for the same
-         * parameters and sample rate, including the same scale and coverage for scaled passes.
+         * parameters and sample rate.
          * @param band_idx filter index in [0, kFilterNum)
          * @param tdf the digital filter
          * @param ideal the matching prototype filter
@@ -71,63 +71,69 @@ namespace zldsp::filter {
             assert(num_bin_ > 0);
             std::ranges::fill(correction_real_, 1.0);
             std::ranges::fill(correction_imag_, 0.0);
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(ideal.getFilterType())) {
-                const auto& proto = ideal.getScaledCoefficients();
-                const auto& digital = tdf.getScaledCoefficients();
-                const auto group_count = std::max(proto.group_count, digital.group_count);
-                for (size_t group = 0; group < group_count; ++group) {
-                    std::ranges::fill(proto_real_, 1.0);
-                    std::ranges::fill(proto_imag_, 0.0);
-                    std::ranges::fill(biquad_real_, 1.0);
-                    std::ranges::fill(biquad_imag_, 0.0);
-                    for (size_t idx = 0; idx < proto.first_count; ++idx) {
-                        if (proto.first_groups[idx] != group) { continue; }
-                        IdealBase<double>::template updateResponse<false>(proto.first[idx], w_prototype_,
-                                                                          proto_real_, proto_imag_);
-                    }
-                    for (size_t idx = 0; idx < digital.first_count; ++idx) {
-                        if (digital.first_groups[idx] != group) { continue; }
-                        TDFBase<double>::template updateResponse<false>(digital.first[idx], w_biquad_real_,
-                                                                        w_biquad_imag_, biquad_real_, biquad_imag_);
-                    }
-                    for (size_t idx = 0; idx < proto.second_count; ++idx) {
-                        if (proto.second_groups[idx] != group) { continue; }
-                        IdealBase<double>::template updateResponse<false>(proto.second[idx], w_prototype_,
-                                                                          proto_real_, proto_imag_);
-                    }
-                    for (size_t idx = 0; idx < digital.second_count; ++idx) {
-                        if (digital.second_groups[idx] != group) { continue; }
-                        TDFBase<double>::template updateResponse<false>(digital.second[idx], w_biquad_real_,
-                                                                        w_biquad_imag_, biquad_real_, biquad_imag_);
-                    }
-                    updateCorrection();
+            const auto filter_num = ideal.getFilterNum();
+            for (size_t idx = 0; idx < filter_num; ++idx) {
+                if (ideal.usesFirstOrderSections()) {
+                    const auto& c = ideal.getCoeff()[idx];
+                    IdealBase<double>::updateResponse(std::array<double, 3>{c[0], c[2], c[3]},
+                                                      w_prototype_, proto_real_, proto_imag_);
+                } else {
+                    IdealBase<double>::updateResponse(ideal.getCoeff()[idx], w_prototype_,
+                                                      proto_real_, proto_imag_);
                 }
-            } else
-#endif
-            {
-                const auto filter_num = ideal.getFilterNum();
-                for (size_t idx = 0; idx < filter_num; ++idx) {
-                    if (ideal.usesFirstOrderSections()) {
-                        const auto& c = ideal.getCoeff()[idx];
-                        IdealBase<double>::updateResponse(std::array<double, 3>{c[0], c[2], c[3]},
-                                                          w_prototype_, proto_real_, proto_imag_);
-                    } else {
-                        IdealBase<double>::updateResponse(ideal.getCoeff()[idx], w_prototype_,
-                                                          proto_real_, proto_imag_);
-                    }
-                    TDFBase<double>::updateResponse(tdf.getCoeff()[idx], w_biquad_real_, w_biquad_imag_,
-                                                    biquad_real_, biquad_imag_);
-                    updateCorrection();
-                }
+                TDFBase<double>::updateResponse(tdf.getCoeff()[idx], w_biquad_real_, w_biquad_imag_,
+                                                biquad_real_, biquad_imag_);
+                updateCorrection();
             }
-            float* const out_real = getBandReal(band_idx);
-            float* const out_imag = getBandImag(band_idx);
-            for (size_t bin = 0; bin < num_bin_; ++bin) {
-                out_real[bin] = static_cast<float>(correction_real_[bin]);
-                out_imag[bin] = static_cast<float>(correction_imag_[bin]);
-            }
+            storeOutput(band_idx);
         }
+
+#if ZL_ENABLE_FILTER_SCALED_PASS
+        /**
+         * update the cached correction for a single scaled low/high-pass band from matching
+         * digital and prototype scaled-pass coefficients
+         * @param band_idx filter index in [0, kFilterNum)
+         * @param digital the digital scaled-pass coefficients
+         * @param proto the matching prototype scaled-pass coefficients
+         */
+        void updateScaledPass(const size_t band_idx,
+                              const scaled_pass::Coefficients& digital,
+                              const scaled_pass::Coefficients& proto) {
+            assert(band_idx < kFilterNum);
+            assert(num_bin_ > 0);
+            std::ranges::fill(correction_real_, 1.0);
+            std::ranges::fill(correction_imag_, 0.0);
+            const auto group_count = std::max(proto.group_count, digital.group_count);
+            for (size_t group = 0; group < group_count; ++group) {
+                std::ranges::fill(proto_real_, 1.0);
+                std::ranges::fill(proto_imag_, 0.0);
+                std::ranges::fill(biquad_real_, 1.0);
+                std::ranges::fill(biquad_imag_, 0.0);
+                for (size_t idx = 0; idx < proto.first_count; ++idx) {
+                    if (proto.first_groups[idx] != group) { continue; }
+                    IdealBase<double>::template updateResponse<false>(proto.first[idx], w_prototype_,
+                                                                      proto_real_, proto_imag_);
+                }
+                for (size_t idx = 0; idx < digital.first_count; ++idx) {
+                    if (digital.first_groups[idx] != group) { continue; }
+                    TDFBase<double>::template updateResponse<false>(digital.first[idx], w_biquad_real_,
+                                                                    w_biquad_imag_, biquad_real_, biquad_imag_);
+                }
+                for (size_t idx = 0; idx < proto.second_count; ++idx) {
+                    if (proto.second_groups[idx] != group) { continue; }
+                    IdealBase<double>::template updateResponse<false>(proto.second[idx], w_prototype_,
+                                                                      proto_real_, proto_imag_);
+                }
+                for (size_t idx = 0; idx < digital.second_count; ++idx) {
+                    if (digital.second_groups[idx] != group) { continue; }
+                    TDFBase<double>::template updateResponse<false>(digital.second[idx], w_biquad_real_,
+                                                                    w_biquad_imag_, biquad_real_, biquad_imag_);
+                }
+                updateCorrection();
+            }
+            storeOutput(band_idx);
+        }
+#endif
 
         [[nodiscard]] std::span<const float> getCorrectionsReal() const {
             return {output_storage_.data(), kFilterNum * band_stride_};
@@ -169,6 +175,15 @@ namespace zldsp::filter {
 
         float* getBandImag(const size_t band_idx) {
             return output_storage_.data() + (kFilterNum + band_idx) * band_stride_;
+        }
+
+        void storeOutput(const size_t band_idx) {
+            float* const out_real = getBandReal(band_idx);
+            float* const out_imag = getBandImag(band_idx);
+            for (size_t bin = 0; bin < num_bin_; ++bin) {
+                out_real[bin] = static_cast<float>(correction_real_[bin]);
+                out_imag[bin] = static_cast<float>(correction_imag_[bin]);
+            }
         }
 
         virtual void updateCorrection() = 0;

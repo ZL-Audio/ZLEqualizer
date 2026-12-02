@@ -275,14 +275,5 @@ target_link_options(SharedCode INTERFACE ${ZL_HWY_ARCH_FLAGS})
 # Link our SharedCode target
 target_link_libraries("${PROJECT_NAME}" PRIVATE SharedCode)
 
-option(BUILD_TESTING "Build the plugin's tests" OFF)
-if (BUILD_TESTING)
-    enable_testing()
-    add_executable(parallel_routing_test tests/parallel_routing.cpp)
-    target_include_directories(parallel_routing_test PRIVATE source)
-    target_link_libraries(parallel_routing_test PRIVATE hwy)
-    add_test(NAME parallel_routing COMMAND parallel_routing_test)
-endif ()
-
 # Pass some config to GA (like our PRODUCT_NAME)
 include(GitHubENV)

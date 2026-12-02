@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <type_traits>
 #include "ideal_base.hpp"
 #include "coeff/ideal_coeff.hpp"
 #include "../filter_design/filter_design.hpp"
@@ -19,13 +20,40 @@
 #include "../../chore/decibels.hpp"
 
 namespace zldsp::filter {
+    namespace detail {
+        template <bool kEnableScaledPass>
+        struct IdealScaledPassStorage {};
+
+#if ZL_ENABLE_FILTER_SCALED_PASS
+        template <>
+        struct IdealScaledPassStorage<true> {
+            scaled_pass::Designer<IdealCoeff> scaled_design_{};
+            double c_scale_{1.0};
+        };
+#endif
+    }
+
     /**
      * an ideal prototype filter which holds coeffs for calculating responses
      * @tparam FloatType the float type of input audio buffer
      * @tparam kFilterSize the number of cascading filters
+     * @tparam kEnableScaledPass whether scaled low/high-pass design storage is included
      */
-    template <typename FloatType, size_t kFilterSize>
-    class Ideal {
+    template <typename FloatType, size_t kFilterSize, bool kEnableScaledPass = true>
+    class Ideal : private detail::IdealScaledPassStorage<
+#if ZL_ENABLE_FILTER_SCALED_PASS
+                      kEnableScaledPass
+#else
+                      false
+#endif
+                  > {
+        static constexpr bool kUseScaledPass =
+#if ZL_ENABLE_FILTER_SCALED_PASS
+            kEnableScaledPass;
+#else
+            false;
+#endif
+
     public:
         Ideal() = default;
 
@@ -51,14 +79,14 @@ namespace zldsp::filter {
          * set the magnitude scale of a scaled low/high-pass filter
          * @param scale a finite magnitude scale in [0, 1]
          */
-        void setScale(const double scale) {
-            c_scale_ = scale;
+        void setScale(const double scale) requires (kUseScaledPass) {
+            this->c_scale_ = scale;
         }
 
-        [[nodiscard]] double getScale() const { return c_scale_; }
+        [[nodiscard]] double getScale() const requires (kUseScaledPass) { return this->c_scale_; }
 
-        [[nodiscard]] const scaled_pass::Coefficients& getScaledCoefficients() const {
-            return scaled_design_.getCoefficients();
+        [[nodiscard]] const scaled_pass::Coefficients& getScaledCoefficients() const requires (kUseScaledPass) {
+            return this->scaled_design_.getCoefficients();
         }
 #endif
         void setFreq(const double freq) {
@@ -103,10 +131,12 @@ namespace zldsp::filter {
 
         void updateCoeffs() {
 #if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_)) {
-                scaled_design_.update(c_filter_type_, c_order_, c_freq_, sample_rate_, c_q_, c_scale_);
-                current_filter_num_ = scaled_design_.getCoefficients().size();
-                return;
+            if constexpr (kUseScaledPass) {
+                if (isScaledPass(c_filter_type_)) {
+                    this->scaled_design_.update(c_filter_type_, c_order_, c_freq_, sample_rate_, c_q_, this->c_scale_);
+                    current_filter_num_ = this->scaled_design_.getCoefficients().size();
+                    return;
+                }
             }
 #endif
             current_filter_num_ = FilterDesign::updateCoeffs<IdealCoeff>(
@@ -126,13 +156,15 @@ namespace zldsp::filter {
 
         void updateMagnitudeSquare(std::span<FloatType> ws, std::span<FloatType> gains) const {
 #if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_)) {
-                for (size_t i = 0; i < ws.size(); ++i) {
-                    gains[i] = static_cast<FloatType>(scaled_pass::getIdealMagnitudeSquare(
-                        scaled_design_.getCoefficients(), static_cast<double>(ws[i])));
+            if constexpr (kUseScaledPass) {
+                if (isScaledPass(c_filter_type_)) {
+                    for (size_t i = 0; i < ws.size(); ++i) {
+                        gains[i] = static_cast<FloatType>(scaled_pass::getIdealMagnitudeSquare(
+                            this->scaled_design_.getCoefficients(), static_cast<double>(ws[i])));
+                    }
+                    std::ranges::fill(gains.subspan(ws.size()), FloatType{1});
+                    return;
                 }
-                std::ranges::fill(gains.subspan(ws.size()), FloatType{1});
-                return;
             }
 #endif
             if (current_filter_num_ == 0 || usesFirstOrderSections()) {
@@ -164,10 +196,6 @@ namespace zldsp::filter {
         }
 
     protected:
-#if ZL_ENABLE_FILTER_SCALED_PASS
-        scaled_pass::Designer<IdealCoeff> scaled_design_{};
-        double c_scale_{1.0};
-#endif
         std::array<std::array<double, 5>, kFilterSize> coeffs_{};
         size_t current_filter_num_{1};
         double c_gain_{0.0}, c_q_{0.707}, c_freq_{1000.0};

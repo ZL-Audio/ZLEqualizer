@@ -173,7 +173,7 @@ namespace zlchore::eq_match {
             const Coordinates lower_{std::log(kMinFreq), -kMaxGain, std::log(.1)};
             const Coordinates upper_;
             const std::function<bool()>& should_stop_;
-            zldsp::filter::Ideal<float, 6> filter_;
+            zldsp::filter::Ideal<float, 6, false> filter_;
             Curve ws_;
             std::array<ShapeGroup, kTypes.size() * kOrders.size()> shape_groups_;
             Evaluation current_, candidate_;

@@ -437,15 +437,15 @@ namespace zlpanel {
                 ws[j] = freqs_[j] * freq_scale;
             }
 
-            zldsp::filter::Ideal<float, 2> hpf;
+            zldsp::filter::Ideal<float, 2, false> hpf;
             hpf.prepare(c_sample_rate_);
             hpf.forceUpdate({zldsp::filter::kHighPass, 2, 35.0, 0.0, 0.707});
 
-            zldsp::filter::Ideal<float, 2> lpf;
+            zldsp::filter::Ideal<float, 2, false> lpf;
             lpf.prepare(c_sample_rate_);
             lpf.forceUpdate({zldsp::filter::kLowPass, 2, 17500.0, 0.0, 0.707});
 
-            zldsp::filter::Ideal<float, 2> hsf;
+            zldsp::filter::Ideal<float, 2, false> hsf;
             hsf.prepare(c_sample_rate_);
             hsf.forceUpdate({zldsp::filter::kHighShelf, 2, 6600.0, 1.998, 0.707});
 
@@ -474,11 +474,11 @@ namespace zlpanel {
                 ws[j] = freqs_[j] * freq_scale;
             }
 
-            zldsp::filter::Ideal<float, 2> hpf;
+            zldsp::filter::Ideal<float, 2, false> hpf;
             hpf.prepare(c_sample_rate_);
             hpf.forceUpdate({zldsp::filter::kHighPass, 2, 40.0, 0.0, 0.707});
 
-            zldsp::filter::Ideal<float, 2> lpf;
+            zldsp::filter::Ideal<float, 2, false> lpf;
             lpf.prepare(c_sample_rate_);
             lpf.forceUpdate({zldsp::filter::kLowPass, 2, 16000.0, 0.0, 0.707});
 

@@ -15,9 +15,6 @@
 
 #include "iir.hpp"
 #include "iir_processor.hpp"
-#if ZL_ENABLE_FILTER_SCALED_PASS
-#include "../../scaled_pass/state.hpp"
-#endif
 
 namespace zldsp::filter {
     /**
@@ -32,18 +29,12 @@ namespace zldsp::filter {
         SerialIIR() = default;
 
         void reset() override {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            scaled_state_.reset();
-#endif
             std::ranges::fill(s1s_, 0.0);
             std::ranges::fill(s2s_, 0.0);
         }
 
         void prepare(const double sample_rate, const size_t num_channels, const size_t) override {
             IIR<kFilterSize, Coeff>::prepareSampleRate(sample_rate);
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            scaled_state_.prepare(num_channels);
-#endif
             s1s_.assign(num_channels * kFilterSize, 0.0);
             s2s_.assign(num_channels * kFilterSize, 0.0);
         }
@@ -75,17 +66,6 @@ namespace zldsp::filter {
 
         template <int order, bool bypass = false, bool smooth = false>
         void processSerial(std::span<FloatType*> buffer, const size_t num_samples) {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if constexpr (order == 0 && !smooth) {
-                if (isScaledPass(this->c_filter_type_)) {
-                    if (num_samples > 0 && !buffer.empty()) {
-                        scaled_state_.template processBlock<bypass>(
-                            this->getScaledProcessingCoefficients(), buffer, num_samples);
-                    }
-                    return;
-                }
-            }
-#endif
             if constexpr (order == 2 && !smooth) {
                 if (this->getProcessingOrder() == 2 && this->current_filter_num_ == 1
                     && Processor::template processSingle<bypass>(
@@ -109,12 +89,6 @@ namespace zldsp::filter {
         template <int order>
         FloatType processSample(const size_t channel, const FloatType input_sample) {
             double sample = static_cast<double>(input_sample);
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(this->c_filter_type_)) {
-                return static_cast<FloatType>(scaled_state_.process(this->getScaledProcessingCoefficients(),
-                                                                    channel, sample));
-            }
-#endif
             const size_t channel_offset = channel * kFilterSize;
             if constexpr (order == 1) {
                 return static_cast<FloatType>(Processor::processFirstOrder(
@@ -154,9 +128,6 @@ namespace zldsp::filter {
         }
 
     protected:
-#if ZL_ENABLE_FILTER_SCALED_PASS
-        scaled_pass::State scaled_state_{};
-#endif
         std::vector<double> s1s_{};
         std::vector<double> s2s_{};
     };

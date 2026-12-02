@@ -14,10 +14,6 @@
 #include <type_traits>
 
 #include "../../filter_design/filter_design.hpp"
-#if ZL_ENABLE_FILTER_SCALED_PASS
-#include "../../scaled_pass/design.hpp"
-#include "../../scaled_pass/normalized.hpp"
-#endif
 #include "../../../chore/smoothed_value.hpp"
 
 namespace zldsp::filter {
@@ -52,10 +48,6 @@ namespace zldsp::filter {
             c_freq_.prepare(sample_rate, 0.01);
             c_gain_.prepare(sample_rate, 0.001);
             c_q_.prepare(sample_rate, 0.001);
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            c_scale_.prepare(sample_rate, 0.01);
-            c_scale_.setCurrentAndTarget(c_scale_.getTarget());
-#endif
             c_freq_.setCurrentAndTarget(c_freq_.getTarget());
             updateCoeffs();
         }
@@ -65,22 +57,13 @@ namespace zldsp::filter {
          */
         void forceUpdate(const FilterParameters& paras) {
             const bool layout_changed = paras.filter_type != c_filter_type_ || paras.order != c_order_;
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            const auto reset_state = layout_changed && (isScaledPass(c_filter_type_) || isScaledPass(paras.filter_type));
-#endif
             dyn_cache_dirty_ = dyn_cache_dirty_ || layout_changed;
             c_filter_type_ = paras.filter_type;
             c_order_ = paras.order;
             setFreq<true>(paras.freq);
             setGain<true>(paras.gain);
             setQ<true>(paras.q);
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            c_scale_.setCurrentAndTarget(c_scale_.getTarget());
-#endif
             updateCoeffs();
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (reset_state) { reset(); }
-#endif
         }
 
         /**
@@ -153,32 +136,7 @@ namespace zldsp::filter {
             return c_q_.getTarget();
         }
 
-#if ZL_ENABLE_FILTER_SCALED_PASS
-        /**
-         * set the magnitude scale of a scaled low/high-pass filter
-         * @param scale a finite magnitude scale in [0, 1]
-         */
-        template <bool force = false>
-        void setScale(const double scale) {
-            if constexpr (force) {
-                c_scale_.setCurrentAndTarget(scale);
-            } else {
-                c_scale_.setTarget(scale);
-                if (!c_scale_.isSmoothing()) {
-                    c_scale_.setCurrentAndTarget(scale);
-                    if (isScaledPass(c_filter_type_)) {
-                        updateCoeffs();
-                    }
-                }
-            }
-        }
-
-        [[nodiscard]] double getScale() const { return c_scale_.getTarget(); }
-#endif
         [[nodiscard]] bool isSmoothing() const {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_) && c_scale_.isSmoothing()) { return true; }
-#endif
             return c_freq_.isSmoothing() || c_gain_.isSmoothing() || c_q_.isSmoothing();
         }
 
@@ -186,28 +144,7 @@ namespace zldsp::filter {
             c_freq_.getNext();
             c_gain_.getNext();
             c_q_.getNext();
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_)) {
-                c_scale_.getNext();
-                if (!c_scale_.isSmoothing()) { c_scale_.setCurrentAndTarget(c_scale_.getTarget()); }
-            }
-#endif
         }
-
-#if ZL_ENABLE_FILTER_SCALED_PASS
-        const scaled_pass::Coefficients& getScaledCoefficients() const {
-            return scaled_design_.getCoefficients();
-        }
-
-        const scaled_pass::NormalizedCoefficients& getScaledProcessingCoefficients() {
-            if (scaled_processing_dirty_) {
-                scaled_processing_.update<std::is_same_v<Coeff, IvantsovSVFCoeff>>(
-                    scaled_design_.getCoefficients());
-                scaled_processing_dirty_ = false;
-            }
-            return scaled_processing_;
-        }
-#endif
 
         [[nodiscard]] bool isFreqQSmoothing() const {
             return this->c_freq_.isSmoothing() || this->c_q_.isSmoothing();
@@ -217,9 +154,6 @@ namespace zldsp::filter {
             c_freq_.setCurrentAndTarget(c_freq_.getTarget());
             c_gain_.setCurrentAndTarget(c_gain_.getTarget());
             c_q_.setCurrentAndTarget(c_q_.getTarget());
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            c_scale_.setCurrentAndTarget(c_scale_.getTarget());
-#endif
         }
 
         /**
@@ -228,9 +162,6 @@ namespace zldsp::filter {
          */
         void setFilterType(const FilterType filter_type) {
             if (c_filter_type_ == filter_type) { return; }
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_) || isScaledPass(filter_type)) { reset(); }
-#endif
             c_filter_type_ = filter_type;
             dyn_cache_dirty_ = true;
         }
@@ -245,9 +176,6 @@ namespace zldsp::filter {
          */
         void setOrder(const size_t order) {
             if (c_order_ == order) { return; }
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_)) { reset(); }
-#endif
             c_order_ = order;
             dyn_cache_dirty_ = true;
         }
@@ -282,34 +210,15 @@ namespace zldsp::filter {
 
     protected:
         size_t getProcessingOrder() const {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_)) { return 0; }
-#endif
             return c_filter_type_ == kFlatTilt || c_filter_type_ == kFlatGain ? 0 : c_order_;
         }
 
         void designCoeffs() {
-#if ZL_ENABLE_FILTER_SCALED_PASS
-            if (isScaledPass(c_filter_type_)) {
-                if (scaled_design_.update(c_filter_type_, c_order_, c_freq_.getCurrent(), sample_rate_,
-                                          c_q_.getCurrent(), c_scale_.getCurrent())) {
-                    scaled_processing_dirty_ = true;
-                }
-                current_filter_num_ = scaled_design_.getCoefficients().size();
-                return;
-            }
-#endif
             current_filter_num_ = FilterDesign::updateCoeffs<Coeff>(
                 c_filter_type_, c_order_, c_freq_.getCurrent(), sample_rate_,
                 c_gain_.getCurrent(), c_q_.getCurrent(), coeffs_);
         }
 
-#if ZL_ENABLE_FILTER_SCALED_PASS
-        scaled_pass::Designer<Coeff> scaled_design_{};
-        scaled_pass::NormalizedCoefficients scaled_processing_{};
-        bool scaled_processing_dirty_{true};
-        zldsp::chore::SmoothedValue<double, zldsp::chore::kLin> c_scale_{1.0};
-#endif
         std::array<std::array<double, 5>, kFilterSize> coeffs_{};
         size_t current_filter_num_{1};
         zldsp::chore::SmoothedValue<double, zldsp::chore::kLin> c_gain_{0.0};
