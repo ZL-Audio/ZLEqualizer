@@ -66,7 +66,7 @@ namespace zlp {
 
         void prepare(double sample_rate, size_t max_num_samples);
 
-        void preparePendingFIR();
+        void preparePendingFIRForStoppedRestore();
 
         template <bool bypass = false>
         void process(std::array<double*, 2> main_pointers,
@@ -450,11 +450,16 @@ namespace zlp {
 
         static std::unique_ptr<FIREngine> createFIREngine(size_t slot, double sample_rate);
 
-        // lazy FIR preparation state (fir_prep_mutex_ is never taken on the audio thread)
+        bool ensureFIRReadyLocked(FilterStructure structure);
+
+        void preparePendingFIR();
+
+        void publishLatency();
+
+        // lazy FIR preparation state (mutexes are never taken on the audio thread)
         double sample_rate_{48000.0};
-        std::mutex fir_prep_mutex_{};
+        std::mutex fir_mutex_{};
         double prepared_sample_rate_{0.0};
-        uint64_t prepare_generation_{0};
         std::unique_ptr<FIRDesigners> owned_res_designers_{};
         std::array<std::unique_ptr<FIREngine>, kNumFIRModes> owned_fir_engines_{};
         // lock-free publication pointers read by the audio thread
@@ -463,6 +468,11 @@ namespace zlp {
         // audio-thread cached active pointers for current c_filter_structure_
         FIRDesigners* c_res_designers_{nullptr};
         FIREngine* c_active_fir_{nullptr};
+        // serializes host setLatencySamples() across prepare(), handleAsyncUpdate(), and stopped restores
+        std::recursive_mutex latency_mutex_{};
+        // message-thread-only re-entrancy coalescing for nested message dispatch inside setLatencySamples()
+        bool in_async_update_{false};
+        bool async_update_retriggered_{false};
 
         // filter dynamic flags
         std::array<std::atomic<bool>, kBandNum> dynamic_on_{};

@@ -120,11 +120,13 @@ void PluginProcessor::prepareToPlay(const double sample_rate, const int samples_
     updateChannelLayout();
     const juce::PluginHostType hostType;
     update_channel_layout_per_call_ = hostType.isMaschine();
+    has_processed_.store(false, std::memory_order::relaxed);
     controller_.prepare(sample_rate, static_cast<size_t>(samples_per_block));
     sample_rate_.store(sample_rate, std::memory_order::relaxed);
 }
 
 void PluginProcessor::releaseResources() {
+    has_processed_.store(false, std::memory_order::relaxed);
 }
 
 bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -174,6 +176,9 @@ void PluginProcessor::processBlockInternal(juce::AudioBuffer<float>& buffer) {
     juce::ScopedNoDenormals no_denormals;
     if (buffer.getNumSamples() == 0) {
         return; // ignore empty blocks
+    }
+    if (!has_processed_.load(std::memory_order::relaxed)) {
+        has_processed_.store(true, std::memory_order::relaxed);
     }
     if (update_channel_layout_per_call_) {
         updateChannelLayout();
@@ -269,6 +274,9 @@ void PluginProcessor::processBlockInternal(juce::AudioBuffer<double>& buffer) {
     juce::ScopedNoDenormals no_denormals;
     if (buffer.getNumSamples() == 0) {
         return; // ignore empty blocks
+    }
+    if (!has_processed_.load(std::memory_order::relaxed)) {
+        has_processed_.store(true, std::memory_order::relaxed);
     }
     if (update_channel_layout_per_call_) {
         updateChannelLayout();
@@ -391,7 +399,9 @@ void PluginProcessor::setStateInformation(const void* data, const int size_in_by
                                           juce::Identifier(zlstate::schema::kParameterState)));
     parameters_NA_.replaceState(copyWithType(non_automatable_state,
                                              juce::Identifier(zlstate::schema::kNonAutomatableState)));
-    controller_.preparePendingFIR();
+    if (!has_processed_.load(std::memory_order::relaxed) || isSuspended() || isNonRealtime()) {
+        controller_.preparePendingFIRForStoppedRestore();
+    }
 }
 
 void PluginProcessor::updateChannelLayout() {

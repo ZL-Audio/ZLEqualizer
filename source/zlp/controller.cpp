@@ -9,6 +9,9 @@
 
 #include "controller.hpp"
 
+#include <cmath>
+#include <functional>
+
 namespace zlp {
     namespace {
         namespace hn = hwy::HWY_NAMESPACE;
@@ -67,6 +70,15 @@ namespace zlp {
         cancelPendingUpdate();
     }
 
+    void Controller::publishLatency() {
+        std::scoped_lock lock{latency_mutex_};
+        const int target_latency = correction_latency_.load(std::memory_order::acquire)
+            + delay_latency_.load(std::memory_order::acquire);
+        if (p_ref_.getLatencySamples() != target_latency) {
+            p_ref_.setLatencySamples(target_latency);
+        }
+    }
+
     std::unique_ptr<Controller::FIREngine> Controller::createFIREngine(const size_t slot, const double sample_rate) {
         std::unique_ptr<FIREngine> engine;
         switch (slot) {
@@ -89,56 +101,68 @@ namespace zlp {
         return engine;
     }
 
+    bool Controller::ensureFIRReadyLocked(const FilterStructure structure) {
+        if (prepared_sample_rate_ <= 0.0 || !isFIRStructure(structure)) {
+            return false;
+        }
+        const auto slot = firModeIndex(structure);
+        bool built_any = false;
+        if (owned_res_designers_ == nullptr) {
+            owned_res_designers_ = std::make_unique<FIRDesigners>();
+            owned_res_designers_->prepare(prepared_sample_rate_);
+            ready_res_designers_.store(owned_res_designers_.get(), std::memory_order::release);
+            built_any = true;
+        }
+        if (owned_fir_engines_[slot] == nullptr) {
+            owned_fir_engines_[slot] = createFIREngine(slot, prepared_sample_rate_);
+            ready_fir_engines_[slot].store(owned_fir_engines_[slot].get(), std::memory_order::release);
+            built_any = true;
+        }
+        return built_any;
+    }
+
     void Controller::preparePendingFIR() {
-        bool published_any = false;
-        for (size_t attempt = 0; attempt < kNumFIRModes; ++attempt) {
-            uint64_t generation = 0;
-            double sr = 0.0;
-            size_t slot = kNumFIRModes;
-            bool need_designers = false;
-            {
-                std::scoped_lock lock{fir_prep_mutex_};
-                sr = prepared_sample_rate_;
-                if (sr <= 0.0) {
-                    break;
-                }
+        bool built_any = false;
+        {
+            std::scoped_lock lock{fir_mutex_};
+            built_any = ensureFIRReadyLocked(filter_structure_.load(std::memory_order::relaxed));
+        }
+        if (built_any) {
+            to_update_.signal();
+        }
+    }
+
+    void Controller::preparePendingFIRForStoppedRestore() {
+        bool built_any = false;
+        bool should_publish = false;
+        {
+            std::scoped_lock lock{fir_mutex_};
+            if (prepared_sample_rate_ > 0.0) {
                 const auto requested = filter_structure_.load(std::memory_order::relaxed);
-                if (!isFIRStructure(requested)) {
-                    break;
-                }
-                slot = firModeIndex(requested);
-                if (ready_fir_engines_[slot].load(std::memory_order::relaxed) != nullptr) {
-                    break;
-                }
-                generation = prepare_generation_;
-                need_designers = (owned_res_designers_ == nullptr);
-            }
+                built_any = ensureFIRReadyLocked(requested);
 
-            std::unique_ptr<FIRDesigners> new_designers;
-            if (need_designers) {
-                new_designers = std::make_unique<FIRDesigners>();
-                new_designers->prepare(sr);
-            }
-            auto new_engine = createFIREngine(slot, sr);
+                int restored_correction_latency = 0;
+                if (isFIRStructure(requested)) {
+                    const auto slot = firModeIndex(requested);
+                    if (auto* const engine = owned_fir_engines_[slot].get()) {
+                        restored_correction_latency = engine->fir.getLatency();
+                    }
+                }
+                const auto delay_second = delay_second_.load(std::memory_order::relaxed);
+                const int restored_delay_latency = (std::abs(delay_second) > 1e-6)
+                    ? static_cast<int>(std::round(delay_second * prepared_sample_rate_))
+                    : 0;
 
-            {
-                std::scoped_lock lock{fir_prep_mutex_};
-                if (prepare_generation_ != generation) {
-                    continue; // superseded by a newer prepare(); discard stale build and retry
-                }
-                if (owned_res_designers_ == nullptr && new_designers != nullptr) {
-                    owned_res_designers_ = std::move(new_designers);
-                    ready_res_designers_.store(owned_res_designers_.get(), std::memory_order::release);
-                }
-                if (owned_fir_engines_[slot] == nullptr && new_engine != nullptr) {
-                    owned_fir_engines_[slot] = std::move(new_engine);
-                    ready_fir_engines_[slot].store(owned_fir_engines_[slot].get(), std::memory_order::release);
-                    published_any = true;
-                }
+                correction_latency_.store(restored_correction_latency, std::memory_order::release);
+                delay_latency_.store(restored_delay_latency, std::memory_order::release);
+                should_publish = true;
             }
         }
-        if (published_any) {
+        if (built_any) {
             to_update_.signal();
+        }
+        if (should_publish) {
+            publishLatency();
         }
     }
 
@@ -182,34 +206,6 @@ namespace zlp {
             side_filters_[i].updateParas(side_filter_paras_[i]);
         }
 
-        int initial_correction_latency = 0;
-        {
-            std::scoped_lock lock{fir_prep_mutex_};
-            ++prepare_generation_;
-            prepared_sample_rate_ = sample_rate;
-            ready_res_designers_.store(nullptr, std::memory_order::release);
-            for (auto& ready : ready_fir_engines_) {
-                ready.store(nullptr, std::memory_order::release);
-            }
-            for (auto& owned : owned_fir_engines_) {
-                owned.reset();
-            }
-            owned_res_designers_.reset();
-
-            const auto requested = filter_structure_.load(std::memory_order::relaxed);
-            if (isFIRStructure(requested)) {
-                const auto slot = firModeIndex(requested);
-                owned_res_designers_ = std::make_unique<FIRDesigners>();
-                owned_res_designers_->prepare(sample_rate);
-                ready_res_designers_.store(owned_res_designers_.get(), std::memory_order::release);
-
-                owned_fir_engines_[slot] = createFIREngine(slot, sample_rate);
-                ready_fir_engines_[slot].store(owned_fir_engines_[slot].get(), std::memory_order::release);
-                initial_correction_latency = owned_fir_engines_[slot]->fir.getLatency();
-            }
-            correction_latency_.store(initial_correction_latency, std::memory_order::relaxed);
-        }
-
         hist_unit_decay_ = std::pow(0.9, 1.0 / sample_rate);
         slow_hist_unit_decay_ = std::pow(0.99, 1.0 / sample_rate);
 
@@ -242,9 +238,47 @@ namespace zlp {
         const auto delay_second = delay_second_.load(std::memory_order::relaxed);
         c_delay_on_ = std::abs(delay_second) > 1e-6;
         delay_.setDelay(c_delay_on_ ? delay_second : 0.0);
-        const int init_delay_latency = delay_.getDelayInSamples();
-        delay_latency_.store(init_delay_latency, std::memory_order::relaxed);
-        p_ref_.setLatencySamples(initial_correction_latency + init_delay_latency);
+
+        {
+            std::scoped_lock lock{fir_mutex_};
+            const bool sample_rate_changed = (prepared_sample_rate_ <= 0.0)
+                || std::not_equal_to<double>{}(prepared_sample_rate_, sample_rate);
+            if (sample_rate_changed) {
+                prepared_sample_rate_ = sample_rate;
+                ready_res_designers_.store(nullptr, std::memory_order::release);
+                for (auto& ready : ready_fir_engines_) {
+                    ready.store(nullptr, std::memory_order::release);
+                }
+                for (auto& owned : owned_fir_engines_) {
+                    owned.reset();
+                }
+                owned_res_designers_.reset();
+            } else {
+                for (auto& owned : owned_fir_engines_) {
+                    if (owned != nullptr) {
+                        owned->fir.reset();
+                    }
+                }
+            }
+
+            const auto requested = filter_structure_.load(std::memory_order::relaxed);
+            ensureFIRReadyLocked(requested);
+
+            int initial_correction_latency = 0;
+            if (isFIRStructure(requested)) {
+                const auto slot = firModeIndex(requested);
+                if (auto* const engine = owned_fir_engines_[slot].get()) {
+                    initial_correction_latency = engine->fir.getLatency();
+                }
+            }
+            const auto current_delay_second = delay_second_.load(std::memory_order::relaxed);
+            const int init_delay_latency = (std::abs(current_delay_second) > 1e-6)
+                ? static_cast<int>(std::round(current_delay_second * sample_rate))
+                : 0;
+            correction_latency_.store(initial_correction_latency, std::memory_order::release);
+            delay_latency_.store(init_delay_latency, std::memory_order::release);
+        }
+        publishLatency();
 
         to_update_delay_.signal();
         to_update_output_.signal();
@@ -313,7 +347,7 @@ namespace zlp {
                     c_active_fir_->fir.reset();
                     to_update_correction_indices_ = true;
                     std::fill(res_update_flags_.begin(), res_update_flags_.end(), true);
-                } else if (correction_latency_.exchange(0, std::memory_order::relaxed) != 0) {
+                } else if (correction_latency_.exchange(0, std::memory_order::acq_rel) != 0) {
                     // is zero latency, update latency
                     triggerAsyncUpdate();
                 }
@@ -334,7 +368,7 @@ namespace zlp {
                 to_update_correction_indices_ = true;
             }
         }
-        if (!c_correction_enabled_ && correction_latency_.exchange(0, std::memory_order::relaxed) != 0) {
+        if (!c_correction_enabled_ && correction_latency_.exchange(0, std::memory_order::acq_rel) != 0) {
             triggerAsyncUpdate();
         }
         if (to_update_status_.check()) {
@@ -534,7 +568,7 @@ namespace zlp {
         // get the latency for the active correction
         const int unit_latency = (c_active_fir_ != nullptr) ? c_active_fir_->fir.getLatency() : 0;
         // latency is constant once correction is enabled
-        if (correction_latency_.exchange(unit_latency, std::memory_order::relaxed) != unit_latency) {
+        if (correction_latency_.exchange(unit_latency, std::memory_order::acq_rel) != unit_latency) {
             triggerAsyncUpdate();
         }
         force_update_correction_ = true;
@@ -681,7 +715,7 @@ namespace zlp {
             c_delay_on_ = std::abs(delay_second) > 1e-6;
             delay_.setDelay(c_delay_on_ ? delay_second : 0.);
             const int new_delay_latency = delay_.getDelayInSamples();
-            if (delay_latency_.exchange(new_delay_latency, std::memory_order::relaxed) != new_delay_latency) {
+            if (delay_latency_.exchange(new_delay_latency, std::memory_order::acq_rel) != new_delay_latency) {
                 triggerAsyncUpdate();
             }
         }
@@ -895,12 +929,20 @@ namespace zlp {
     template void Controller::process<false>(std::array<double*, 2>, std::array<double*, 2>, size_t);
 
     void Controller::handleAsyncUpdate() {
-        preparePendingFIR();
-        const int target_latency = correction_latency_.load(std::memory_order::relaxed)
-            + delay_latency_.load(std::memory_order::relaxed);
-        if (p_ref_.getLatencySamples() != target_latency) {
-            p_ref_.setLatencySamples(target_latency);
+        if (in_async_update_) {
+            async_update_retriggered_ = true;
+            return;
         }
+        struct ScopeGuard {
+            bool& flag;
+            ~ScopeGuard() { flag = false; }
+        } guard{in_async_update_};
+        in_async_update_ = true;
+        do {
+            async_update_retriggered_ = false;
+            preparePendingFIR();
+            publishLatency();
+        } while (async_update_retriggered_);
     }
 
     template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>
