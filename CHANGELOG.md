@@ -4,6 +4,42 @@ LICENSE and CODE are available at [https://github.com/ZL-Audio/ZLEqualizer](http
 
 # Changelog
 
+## 1.5.0
+
+BREAKING CHANGES
+
+- adjust the de-cramping algorithms to make it match analog prototype better
+  - most filter structures will change slightly; `Parallel` changes significantly
+- improve `Flat Tilt` accuracy to make it match the straight line better
+  - its response changes slightly at low/high end
+- improve `EQ Match` process
+  - `EQ Match` becomes much faster; changing filter number now introduces more changes
+- add a new slider style & a new value display style
+  - the new styles become default; you can still switch to the old style via UI Setting - `Other`
+
+### Bug Fixes
+
+- fix dynamic auto-threshold learning on silence
+- fix adjusting `Q` and `Slope` with the mouse wheel while dragging on the response curve
+- fix `Parallel` filter structure processing inactive channels
+
+### New Features
+
+- add pass scale (`SCALE`) control for `Low Pass` and `High Pass` filters
+- add accessibility support on macOS and Windows
+
+### Improvements
+
+- improve DSP performance
+- improve GUI performance
+- reduce memory usage significantly
+- update and expand multilingual tooltips
+
+### Others
+
+- adjust filter type popup icon alignment in the floating band panel
+- adjust default dynamic target gain direction for near-zero gain bands
+
 ## 1.4.2
 
 ### Bug Fixes
