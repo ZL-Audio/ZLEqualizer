@@ -77,6 +77,8 @@ public:
     }
 
 private:
+    static constexpr size_t kMaxChunkSize = 1024;
+
     std::array<std::vector<double>, 2> main_buffer_, side_buffer_;
     std::array<double*, 2> main_pointers_{}, side_pointers_{};
     zlp::Controller controller_;
@@ -101,11 +103,14 @@ private:
 
     void updateChannelLayout();
 
-    template <bool bypass = false>
-    void processBlockInternal(juce::AudioBuffer<float>& buffer);
+    template <bool bypass, typename FloatType>
+    void processBlockInternal(juce::AudioBuffer<FloatType>& buffer);
 
-    template <bool bypass = false>
-    void processBlockInternal(juce::AudioBuffer<double>& buffer);
+    template <bool bypass>
+    void processChunk(juce::AudioBuffer<float>& buffer, int start, size_t num_samples, bool c_ext_side);
+
+    template <bool bypass>
+    void processChunk(juce::AudioBuffer<double>& buffer, int start, size_t num_samples, bool c_ext_side);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
 };

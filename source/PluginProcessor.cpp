@@ -111,17 +111,19 @@ void PluginProcessor::changeProgramName(int, const juce::String&) {
 
 //==============================================================================
 void PluginProcessor::prepareToPlay(const double sample_rate, const int samples_per_block) {
+    // internal buffers are sized by kMaxChunkSize, independent of the host-reported block size
+    juce::ignoreUnused(samples_per_block);
     for (size_t i = 0; i < 2; ++i) {
-        main_buffer_[i].resize(static_cast<size_t>(samples_per_block));
+        main_buffer_[i].resize(kMaxChunkSize);
         main_pointers_[i] = main_buffer_[i].data();
-        side_buffer_[i].resize(static_cast<size_t>(samples_per_block));
+        side_buffer_[i].resize(kMaxChunkSize);
         side_pointers_[i] = side_buffer_[i].data();
     }
     updateChannelLayout();
     const juce::PluginHostType hostType;
     update_channel_layout_per_call_ = hostType.isMaschine();
     has_processed_.store(false, std::memory_order::relaxed);
-    controller_.prepare(sample_rate, static_cast<size_t>(samples_per_block));
+    controller_.prepare(sample_rate, kMaxChunkSize);
     sample_rate_.store(sample_rate, std::memory_order::relaxed);
 }
 
@@ -171,12 +173,13 @@ void PluginProcessor::processBlockBypassed(juce::AudioBuffer<double>& buffer, ju
     processBlockInternal<true>(buffer);
 }
 
-template <bool bypass>
-void PluginProcessor::processBlockInternal(juce::AudioBuffer<float>& buffer) {
+template <bool bypass, typename FloatType>
+void PluginProcessor::processBlockInternal(juce::AudioBuffer<FloatType>& buffer) {
     juce::ScopedNoDenormals no_denormals;
-    if (buffer.getNumSamples() == 0) {
+    if (buffer.getNumSamples() <= 0) {
         return; // ignore empty blocks
     }
+    const auto total_samples = static_cast<size_t>(buffer.getNumSamples());
     if (!has_processed_.load(std::memory_order::relaxed)) {
         has_processed_.store(true, std::memory_order::relaxed);
     }
@@ -184,83 +187,92 @@ void PluginProcessor::processBlockInternal(juce::AudioBuffer<float>& buffer) {
         updateChannelLayout();
     }
     const auto c_ext_side = ext_side_.load(std::memory_order::relaxed) > .5f;
-    const auto num_samples = static_cast<size_t>(buffer.getNumSamples());
+    // split the host buffer so that the internal buffers / controller never see more than kMaxChunkSize samples
+    for (size_t start = 0; start < total_samples; start += kMaxChunkSize) {
+        const auto num_samples = std::min(kMaxChunkSize, total_samples - start);
+        processChunk<bypass>(buffer, static_cast<int>(start), num_samples, c_ext_side);
+    }
+}
+
+template <bool bypass>
+void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int start,
+                                   const size_t num_samples, const bool c_ext_side) {
     switch (channel_layout_) {
     case kMain1Aux0: {
-        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0), num_samples);
+        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
         zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
         zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
         controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(0), main_pointers_[0], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(0, start), main_pointers_[0], num_samples);
         break;
     }
     case kMain1Aux1: {
-        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0), num_samples);
+        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
         } else {
             zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
         }
         zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
         controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(0), main_pointers_[0], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(0, start), main_pointers_[0], num_samples);
         break;
     }
     case kMain1Aux2: {
-        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0), num_samples);
+        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1), num_samples);
-            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
+            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2, start), num_samples);
         } else {
             zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
             zldsp::vector::copy(side_pointers_[1], main_pointers_[0], num_samples);
         }
 
         controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(0), main_pointers_[0], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(0, start), main_pointers_[0], num_samples);
         break;
     }
     case kMain2Aux0: {
-        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0), num_samples);
-        zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1), num_samples);
+        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
+        zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1, start), num_samples);
         zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
         zldsp::vector::copy(side_pointers_[1], main_pointers_[1], num_samples);
         controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(0), main_pointers_[0], num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(1), main_pointers_[1], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(0, start), main_pointers_[0], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(1, start), main_pointers_[1], num_samples);
         break;
     }
     case kMain2Aux1: {
-        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0), num_samples);
-        zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1), num_samples);
+        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
+        zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1, start), num_samples);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2), num_samples);
-            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
+            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2, start), num_samples);
         } else {
             zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
             zldsp::vector::copy(side_pointers_[1], main_pointers_[1], num_samples);
         }
         controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(0), main_pointers_[0], num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(1), main_pointers_[1], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(0, start), main_pointers_[0], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(1, start), main_pointers_[1], num_samples);
         break;
     }
     case kMain2Aux2: {
-        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0), num_samples);
-        zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1), num_samples);
+        zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
+        zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1, start), num_samples);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2), num_samples);
-            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(3), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
+            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(3, start), num_samples);
         } else {
             zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
             zldsp::vector::copy(side_pointers_[1], main_pointers_[1], num_samples);
         }
         controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(0), main_pointers_[0], num_samples);
-        zldsp::vector::copy(buffer.getWritePointer(1), main_pointers_[1], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(0, start), main_pointers_[0], num_samples);
+        zldsp::vector::copy(buffer.getWritePointer(1, start), main_pointers_[1], num_samples);
         break;
     }
     case kInvalid: {
@@ -270,85 +282,77 @@ void PluginProcessor::processBlockInternal(juce::AudioBuffer<float>& buffer) {
 }
 
 template <bool bypass>
-void PluginProcessor::processBlockInternal(juce::AudioBuffer<double>& buffer) {
-    juce::ScopedNoDenormals no_denormals;
-    if (buffer.getNumSamples() == 0) {
-        return; // ignore empty blocks
-    }
-    if (!has_processed_.load(std::memory_order::relaxed)) {
-        has_processed_.store(true, std::memory_order::relaxed);
-    }
-    if (update_channel_layout_per_call_) {
-        updateChannelLayout();
-    }
-    const auto c_ext_side = ext_side_.load(std::memory_order::relaxed) > .5f;
-    const auto num_samples = static_cast<size_t>(buffer.getNumSamples());
+void PluginProcessor::processChunk(juce::AudioBuffer<double>& buffer, const int start,
+                                   const size_t num_samples, const bool c_ext_side) {
+    // local copy: the members always keep pointing at the internal buffers,
+    // host pointers are only used for the duration of this chunk
+    auto main_pointers = main_pointers_;
     switch (channel_layout_) {
     case kMain1Aux0: {
-        main_pointers_[0] = buffer.getWritePointer(0);
-        zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
-        zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
+        main_pointers[0] = buffer.getWritePointer(0, start);
+        zldsp::vector::copy(main_pointers[1], main_pointers[0], num_samples);
+        zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
         zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
-        controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
+        controller_.template process<bypass>(main_pointers, side_pointers_, num_samples);
         break;
     }
     case kMain1Aux1: {
-        main_pointers_[0] = buffer.getWritePointer(0);
-        zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
+        main_pointers[0] = buffer.getWritePointer(0, start);
+        zldsp::vector::copy(main_pointers[1], main_pointers[0], num_samples);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
         } else {
-            zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
+            zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
         }
         zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
-        controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
+        controller_.template process<bypass>(main_pointers, side_pointers_, num_samples);
         break;
     }
     case kMain1Aux2: {
-        main_pointers_[0] = buffer.getWritePointer(0);
-        zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
+        main_pointers[0] = buffer.getWritePointer(0, start);
+        zldsp::vector::copy(main_pointers[1], main_pointers[0], num_samples);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1), num_samples);
-            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
+            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2, start), num_samples);
         } else {
-            zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
+            zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
             zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
         }
-        controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
+        controller_.template process<bypass>(main_pointers, side_pointers_, num_samples);
         break;
     }
     case kMain2Aux0: {
-        main_pointers_[0] = buffer.getWritePointer(0);
-        main_pointers_[1] = buffer.getWritePointer(1);
-        zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
-        zldsp::vector::copy(side_pointers_[1], main_pointers_[1], num_samples);
-        controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
+        main_pointers[0] = buffer.getWritePointer(0, start);
+        main_pointers[1] = buffer.getWritePointer(1, start);
+        zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
+        zldsp::vector::copy(side_pointers_[1], main_pointers[1], num_samples);
+        controller_.template process<bypass>(main_pointers, side_pointers_, num_samples);
         break;
     }
     case kMain2Aux1: {
-        main_pointers_[0] = buffer.getWritePointer(0);
-        main_pointers_[1] = buffer.getWritePointer(1);
+        main_pointers[0] = buffer.getWritePointer(0, start);
+        main_pointers[1] = buffer.getWritePointer(1, start);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
         } else {
-            zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
-            zldsp::vector::copy(side_pointers_[1], main_pointers_[1], num_samples);
+            zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
+            zldsp::vector::copy(side_pointers_[1], main_pointers[1], num_samples);
         }
-        controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
+        controller_.template process<bypass>(main_pointers, side_pointers_, num_samples);
         break;
     }
     case kMain2Aux2: {
-        main_pointers_[0] = buffer.getWritePointer(0);
-        main_pointers_[1] = buffer.getWritePointer(1);
+        main_pointers[0] = buffer.getWritePointer(0, start);
+        main_pointers[1] = buffer.getWritePointer(1, start);
         if (c_ext_side) {
-            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2), num_samples);
-            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(3), num_samples);
+            zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
+            zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(3, start), num_samples);
         } else {
-            zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
-            zldsp::vector::copy(side_pointers_[1], main_pointers_[1], num_samples);
+            zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
+            zldsp::vector::copy(side_pointers_[1], main_pointers[1], num_samples);
         }
-        controller_.template process<bypass>(main_pointers_, side_pointers_, num_samples);
+        controller_.template process<bypass>(main_pointers, side_pointers_, num_samples);
         break;
     }
     case kInvalid: {
@@ -431,8 +435,6 @@ void PluginProcessor::updateChannelLayout() {
     }
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE
-
-createPluginFilter() {
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new PluginProcessor();
 }
