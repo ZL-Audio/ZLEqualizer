@@ -61,9 +61,10 @@ namespace zlgui::combobox {
             }
             item.isEnabled = true;
             item.isTicked = false;
-            item.image = std::move(icons[i]);
             menu->addItem(std::move(item));
         }
+        // Keep drawables in the look and feel so JUCE can copy the menu without cloning the icons.
+        box_laf_.setItemIcons(std::move(icons));
 
         combo_box_.setScrollWheelEnabled(false);
         combo_box_.setInterceptsMouseClicks(false, false);

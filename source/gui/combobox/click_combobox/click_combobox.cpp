@@ -14,13 +14,11 @@
 namespace zlgui::combobox {
     ClickCombobox::ClickCombobox(UIBase& base, const std::vector<std::string>& choices,
                                  const juce::String& tooltip_text,
-                                 const std::vector<juce::String>& item_labels)
-        : base_(base) {
-        choice_text_ = choices;
+                                 const std::vector<juce::String>& item_labels) :
+        base_(base), choice_text_(choices.begin(), choices.end()) {
         if (tooltip_text.length() > 0) {
             SettableTooltipClient::setTooltip(tooltip_text);
-        }
-        else if (item_labels.size() >= choices.size()) {
+        } else if (!choices.empty() && item_labels.size() >= choices.size()) {
             item_labels_ = item_labels;
             SettableTooltipClient::setTooltip(item_labels_[0]);
         }
@@ -32,16 +30,17 @@ namespace zlgui::combobox {
 
     ClickCombobox::ClickCombobox(UIBase& base, std::vector<std::unique_ptr<juce::Drawable>> choices,
                                  const juce::String& tooltip_text,
-                                 const std::vector<juce::String>& item_labels)
-        : base_(base), choice_icons_(std::move(choices)) {
+                                 const std::vector<juce::String>& item_labels) :
+        base_(base) {
         if (tooltip_text.length() > 0) {
             SettableTooltipClient::setTooltip(tooltip_text);
-        }
-        else if (item_labels.size() >= choice_icons_.size()) {
+        } else if (!choices.empty() && item_labels.size() >= choices.size()) {
             item_labels_ = item_labels;
             SettableTooltipClient::setTooltip(item_labels_[0]);
         }
-        for (size_t i = 0; i < choice_icons_.size(); ++i) {
+        choice_icons_.reserve(choices.size());
+        for (size_t i = 0; i < choices.size(); ++i) {
+            choice_icons_.emplace_back(std::move(choices[i]));
             combo_box_.addItem("t", static_cast<int>(i + 1));
         }
         combo_box_.addListener(this);
@@ -52,26 +51,30 @@ namespace zlgui::combobox {
     }
 
     void ClickCombobox::paint(juce::Graphics& g) {
-        if (combo_box_.getSelectedItemIndex() < 0) return;
+        const auto selected_index = combo_box_.getSelectedItemIndex();
+        if (selected_index < 0) {
+            return;
+        }
+        const auto choice_idx = static_cast<size_t>(selected_index);
         auto bound = getLocalBounds().toFloat();
         bound = bound.withSizeKeepingCentre(bound.getWidth() * width_scale_, bound.getHeight() * height_scale_);
-        const auto choice_idx = static_cast<size_t>(combo_box_.getSelectedItemIndex());
-        if (!choice_text_.empty()) {
-            const auto text = choice_text_[choice_idx];
-            g.setColour(base_.getTextColour());
-            g.drawText(text, bound, juce::Justification::centred);
-        }
-        if (!choice_icons_.empty()) {
-            const auto temp_drawable = choice_icons_[choice_idx]->createCopy();
-            temp_drawable->replaceColour(juce::Colour(0, 0, 0), base_.getTextColour());
-            temp_drawable->drawWithin(g, bound, juce::RectanglePlacement::Flags::centred, 1.0);
+        const auto colour = base_.getTextColour();
+        if (choice_idx < choice_text_.size()) {
+            g.setColour(colour);
+            g.drawText(choice_text_[choice_idx], bound, juce::Justification::centred);
+        } else if (choice_idx < choice_icons_.size()) {
+            if (const auto* icon = choice_icons_[choice_idx].get(colour)) {
+                icon->drawWithin(g, bound, juce::RectanglePlacement::centred, 1.f);
+            }
         }
     }
 
     void ClickCombobox::mouseDown(const juce::MouseEvent&) {
-        combo_box_.setSelectedItemIndex(
-            (combo_box_.getSelectedItemIndex() + 1) % combo_box_.getNumItems(),
-            juce::sendNotificationSync);
+        const auto item_count = combo_box_.getNumItems();
+        if (item_count > 0) {
+            combo_box_.setSelectedItemIndex((combo_box_.getSelectedItemIndex() + 1) % item_count,
+                                            juce::sendNotificationSync);
+        }
     }
 
     void ClickCombobox::setSizeScale(const float width_scale, const float height_scale) {
@@ -80,8 +83,9 @@ namespace zlgui::combobox {
     }
 
     void ClickCombobox::comboBoxChanged(juce::ComboBox*) {
-        if (combo_box_.getSelectedItemIndex() >= 0 && !item_labels_.empty()) {
-            SettableTooltipClient::setTooltip(item_labels_[static_cast<size_t>(combo_box_.getSelectedItemIndex())]);
+        const auto selected_index = combo_box_.getSelectedItemIndex();
+        if (selected_index >= 0 && static_cast<size_t>(selected_index) < item_labels_.size()) {
+            SettableTooltipClient::setTooltip(item_labels_[static_cast<size_t>(selected_index)]);
         }
         repaint();
     }

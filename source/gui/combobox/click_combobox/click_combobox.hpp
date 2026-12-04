@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "../../interface_definitions.hpp"
+#include "../../drawable/tinted_drawable.hpp"
 
 namespace zlgui::combobox {
     class ClickCombobox final : public juce::Component,
@@ -38,8 +39,8 @@ namespace zlgui::combobox {
         juce::ComboBox combo_box_;
         std::vector<juce::String> item_labels_;
 
-        std::vector<std::string> choice_text_;
-        std::vector<std::unique_ptr<juce::Drawable>> choice_icons_;
+        std::vector<juce::String> choice_text_;
+        std::vector<TintedDrawable> choice_icons_;
 
         float width_scale_{1.f}, height_scale_{1.f};
 

@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "../../interface_definitions.hpp"
+#include "../../drawable/tinted_drawable.hpp"
 
 namespace zlgui::combobox {
     enum class Alignment {
@@ -31,10 +32,8 @@ namespace zlgui::combobox {
 
         void drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown, int, int, int, int,
                           juce::ComboBox& box) override {
-            juce::ignoreUnused(width, height);
             const auto box_bound = juce::Rectangle<float>(0, 0,
-                                                          static_cast<float>(width),
-                                                          static_cast<float>(height));
+                                                          static_cast<float>(width), static_cast<float>(height));
             const auto corner_size = base_.getFontSize() * 0.375f;
             if (isButtonDown || box.isPopupActive()) {
                 g.setColour(getPopupSurfaceColour());
@@ -45,20 +44,11 @@ namespace zlgui::combobox {
                 g.setColour(base_.getTextColour().withAlpha(kHoverAlpha * box_alpha_));
                 g.fillRoundedRectangle(box_bound, corner_size);
             }
-            const auto selected_id = box.getSelectedId();
-            if (selected_id != 0) {
-                for (juce::PopupMenu::MenuItemIterator it(*box.getRootMenu(), true); it.next();) {
-                    const auto& item = it.getItem();
-                    if (item.itemID == selected_id) {
-                        if (item.image != nullptr) {
-                            const auto fig = item.image->createCopy();
-                            fig->replaceColour(juce::Colours::black, base_.getTextColour());
-                            fig->drawWithin(g, getIconBounds(box.getLocalBounds().toFloat()),
-                                            juce::RectanglePlacement::centred, 1.f);
-                        }
-                        break;
-                    }
-                }
+            if (item_icons_.empty() || box.getText().isNotEmpty()) {
+                return;
+            }
+            if (const auto* icon = getItemIcon(box.getSelectedId(), base_.getTextColour())) {
+                icon->drawWithin(g, getIconBounds(box_bound), juce::RectanglePlacement::centred, 1.f);
             }
         }
 
@@ -96,36 +86,31 @@ namespace zlgui::combobox {
             ideal_height = item_height_;
         }
 
-        void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area,
-                               const bool isSeparator, const bool isActive,
-                               const bool isHighlighted, const bool isTicked, const bool hasSubMenu,
-                               const juce::String& text,
-                               const juce::String& shortcutKeyText, const juce::Drawable* icon,
-                               const juce::Colour* const textColourToUse) override {
-            juce::ignoreUnused(isSeparator, hasSubMenu, shortcutKeyText, textColourToUse);
-            float alpha;
-            if ((isHighlighted || isTicked) && isActive) {
-                alpha = 1.0;
-            } else if (!isActive) {
+        void drawPopupMenuItemWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area,
+                                          const bool is_highlighted, const juce::PopupMenu::Item& item,
+                                          const juce::PopupMenu::Options&) override {
+            const auto text_colour = base_.getTextColour();
+            const auto bounds = area.toFloat();
+            float alpha = .5f;
+            if (!item.isEnabled) {
                 alpha = .125f;
-            } else {
-                alpha = .5f;
+            } else if (is_highlighted || item.isTicked) {
+                alpha = 1.f;
+                g.setColour(text_colour.withAlpha(item.isTicked ? kSelectedAlpha : kHoverAlpha));
+                g.fillRoundedRectangle(bounds, base_.getFontSize() * .375f);
             }
-            if ((isHighlighted || isTicked) && isActive) {
-                const auto card = area.toFloat();
-                g.setColour(base_.getTextColour().withAlpha(isTicked ? kSelectedAlpha : kHoverAlpha));
-                g.fillRoundedRectangle(card, base_.getFontSize() * .375f);
+
+            if (item.text.isEmpty()) {
+                if (const auto* icon = getItemIcon(item.itemID, text_colour)) {
+                    icon->drawWithin(g, getIconBounds(bounds), juce::RectanglePlacement::centred, alpha);
+                }
+                return;
             }
-            if (icon == nullptr) {
-                g.setColour(base_.getTextColour().withAlpha(alpha));
-                g.setFont(base_.getFontSize() * font_scale_);
-                const auto bound = getTextBounds(area.toFloat(), item_alignment_, item_padding_);
-                g.drawText(text, bound, getJustification(item_alignment_));
-            } else {
-                const auto fig = icon->createCopy();
-                fig->replaceColour(juce::Colours::black, base_.getTextColour());
-                fig->drawWithin(g, getIconBounds(area.toFloat()), juce::RectanglePlacement::centred, alpha);
-            }
+
+            g.setColour(text_colour.withAlpha(alpha));
+            g.setFont(base_.getFontSize() * font_scale_);
+            const auto text_bounds = getTextBounds(bounds, item_alignment_, item_padding_);
+            g.drawText(item.text, text_bounds, getJustification(item_alignment_));
         }
 
         int getMenuWindowFlags() override {
@@ -233,6 +218,14 @@ namespace zlgui::combobox {
 
         void setIconSize(const float size) { icon_size_ = size; }
 
+        void setItemIcons(std::vector<std::unique_ptr<juce::Drawable>> icons) {
+            item_icons_.clear();
+            item_icons_.reserve(icons.size());
+            for (auto& icon : icons) {
+                item_icons_.emplace_back(std::move(icon));
+            }
+        }
+
         void updateTextWidth(const juce::ComboBox& box) {
             const juce::Font font{juce::FontOptions(base_.getFontSize() * font_scale_)};
             max_text_width_ = 0.f;
@@ -252,6 +245,13 @@ namespace zlgui::combobox {
         static constexpr float kSelectedAlpha{.105f};
         static constexpr float kSurfaceTint{.125f};
 
+        [[nodiscard]] const juce::Drawable* getItemIcon(const int item_id, const juce::Colour colour) {
+            if (item_id <= 0 || static_cast<size_t>(item_id) > item_icons_.size()) {
+                return nullptr;
+            }
+            return item_icons_[static_cast<size_t>(item_id - 1)].get(colour);
+        }
+
         void alignPopupMenuWindow(juce::Component& window) const {
             auto* parent = window.getParentComponent();
             if (parent == nullptr) {
@@ -260,12 +260,12 @@ namespace zlgui::combobox {
 
             auto available = parent->getLocalBounds().toFloat();
             if (const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(
-                    popup_target_->getScreenBounds())) {
+                popup_target_->getScreenBounds())) {
                 const auto insets = display->safeAreaInsets;
                 const juce::BorderSize<float> safe_border(static_cast<float>(insets.getTop()),
-                                                         static_cast<float>(insets.getLeft()),
-                                                         static_cast<float>(insets.getBottom()),
-                                                         static_cast<float>(insets.getRight()));
+                                                          static_cast<float>(insets.getLeft()),
+                                                          static_cast<float>(insets.getBottom()),
+                                                          static_cast<float>(insets.getRight()));
                 const auto screen_area = display->userBounds.getIntersection(
                     safe_border.subtractedFrom(display->logicalBounds));
                 available = available.getIntersection(parent->getLocalArea(nullptr, screen_area));
@@ -342,6 +342,7 @@ namespace zlgui::combobox {
 
         int item_width_{0}, item_height_{0};
         float icon_size_{0.f};
+        std::vector<TintedDrawable> item_icons_;
         float font_scale_{1.5f}, box_alpha_{0.f};
         float max_text_width_{0.f};
         Alignment label_alignment_{Alignment::kCenter};
