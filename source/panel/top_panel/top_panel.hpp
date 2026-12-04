@@ -25,6 +25,8 @@ namespace zlpanel {
 
         int getIdealHeight() const;
 
+        int getOutputLabelX() const;
+
         void resized() override;
 
         void repaintCallbackSlow();

@@ -31,8 +31,8 @@ namespace zlpanel {
 
         label_laf_.setFontScale(1.5f);
 
-        scale_label_.setJustificationType(juce::Justification::centred);
-        gain_label_.setJustificationType(juce::Justification::centredLeft);
+        scale_label_.setJustificationType(juce::Justification::centredRight);
+        gain_label_.setJustificationType(juce::Justification::centredRight);
         for (auto& l : {&gain_label_, &scale_label_}) {
             l->setInterceptsMouseClicks(false, false);
             l->setLookAndFeel(&label_laf_);
@@ -52,13 +52,26 @@ namespace zlpanel {
         base_.getPanelValueTree().removeListener(this);
     }
 
+    int OutputLabel::getIdealWidth() const {
+        const auto font_size = base_.gui.getFontSize();
+        const auto scale_width = static_cast<int>(std::round(font_size * kScaleTextWidthScale));
+        const auto gain_width = static_cast<int>(std::round(font_size * kGainTextWidthScale));
+        const auto padding = getPaddingSize(font_size);
+        return 6 * padding + scale_width + gain_width;
+    }
+
     void OutputLabel::resized() {
         const auto font_size = base_.gui.getFontSize();
         const auto padding = 2 * getPaddingSize(font_size);
         auto bound = getLocalBounds();
         control_background_.setBounds(0, -padding, bound.getWidth(), bound.getHeight() + padding + padding / 4);
-        scale_label_.setBounds(bound.removeFromLeft(bound.getWidth() / 2));
+
+        const auto scale_width = static_cast<int>(std::round(font_size * kScaleTextWidthScale));
+        bound.removeFromRight(padding);
+        const auto scale_right = padding + scale_width;
+        scale_label_.setBounds(bound.removeFromLeft(scale_right));
         gain_label_.setBounds(bound);
+        wheel_split_x_ = scale_right + padding / 2;
 
         gain_slider_.setBounds(getLocalBounds());
         scale_slider_.setBounds(getLocalBounds());
@@ -90,7 +103,7 @@ namespace zlpanel {
     }
 
     void OutputLabel::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) {
-        if (event.mods.isCommandDown()) {
+        if (event.position.x < static_cast<float>(wheel_split_x_)) {
             scale_slider_.mouseWheelMove(event, wheel);
         } else {
             gain_slider_.mouseWheelMove(event, wheel);

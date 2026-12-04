@@ -31,6 +31,8 @@ namespace zlpanel {
 
         void repaintCallbackSlow();
 
+        int getIdealWidth() const;
+
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
@@ -48,6 +50,11 @@ namespace zlpanel {
         double c_gain_db_{1000.0};
 
         bool is_over_{false};
+
+        int wheel_split_x_{0};
+
+        static constexpr float kScaleTextWidthScale = 4.5f;
+        static constexpr float kGainTextWidthScale = 5.f;
 
         zlgui::slider::SnappingSlider<> gain_slider_;
         zlgui::attachment::SliderAttachment<true> gain_attach_;

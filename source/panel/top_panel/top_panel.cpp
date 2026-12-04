@@ -114,6 +114,14 @@ namespace zlpanel {
         return getTopPanelHeight(font_size);
     }
 
+    int TopPanel::getOutputLabelX() const {
+        const auto font_size = base_.gui.getFontSize();
+        const auto padding = getPaddingSize(font_size);
+        const auto button_size = getTopPanelHeight(font_size) - 2 * (padding / 2);
+        const auto label_right = getWidth() - padding / 2 - button_size - padding - button_size;
+        return label_right - output_label_.getIdealWidth();
+    }
+
     void TopPanel::resized() {
         const auto font_size = base_.gui.getFontSize();
         const auto padding = getPaddingSize(font_size);
@@ -140,9 +148,8 @@ namespace zlpanel {
         }
         match_button_.setBounds(bound.removeFromLeft(bound.getHeight()));
         {
-            const auto right_pad = getWidth() - bound.getRight();
-            const auto t_width = 5 * padding + 2 * slider_width - right_pad + 2 * padding;
-            output_label_.setBounds(bound.getRight() - t_width, 0, t_width, getHeight());
+            const auto output_x = getOutputLabelX();
+            output_label_.setBounds(output_x, 0, bound.getRight() - output_x, getHeight());
         }
         bound = getLocalBounds().reduced(0, padding / 2);
         fstruct_box_.setBounds(bound.withSizeKeepingCentre(small_slider_width * 2, bound.getHeight()));
