@@ -159,14 +159,14 @@ namespace zlpanel {
         bound.reduce(2 * padding, padding);
         {
             auto t_bound = bound.removeFromTop(button_height);
-            gain_label_.setBounds(t_bound.removeFromLeft(slider_width));
-            scale_label_.setBounds(t_bound.removeFromRight(slider_width));
+            gain_label_.setBounds(t_bound.removeFromRight(slider_width));
+            scale_label_.setBounds(t_bound.removeFromLeft(slider_width));
         }
         bound.removeFromTop(padding);
         {
             auto t_bound = bound.removeFromTop(slider_width);
-            gain_slider_.setBounds(t_bound.removeFromLeft(slider_width));
-            scale_slider_.setBounds(t_bound.removeFromRight(slider_width));
+            gain_slider_.setBounds(t_bound.removeFromRight(slider_width));
+            scale_slider_.setBounds(t_bound.removeFromLeft(slider_width));
         }
         bound.removeFromTop(padding);
         {
