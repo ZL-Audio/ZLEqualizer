@@ -15,6 +15,7 @@
 #include "sum_panel.hpp"
 #include "dragger_panel/dragger_panel.hpp"
 #include "solo_panel.hpp"
+#include "../../helper/tri_buffer.hpp"
 #include "../../../chore/thread/notifier.hpp"
 
 namespace zlpanel {
@@ -112,6 +113,7 @@ namespace zlpanel {
 
         std::array<std::atomic<bool>, zlp::kBandNum> dynamic_ons_{};
         std::array<bool, zlp::kBandNum> c_dynamic_ons_{};
+        TriBuffer<std::array<bool, zlp::kBandNum>> displayed_dynamic_ons_{};
         zlchore::thread::Notifier to_update_dynamic_ons_{};
 
         std::array<std::atomic<zlp::FilterStatus>, zlp::kBandNum> filter_status_{};
@@ -136,7 +138,7 @@ namespace zlpanel {
 
         void parameterChanged(const juce::String& parameter_ID, float value) override;
 
-        void updateCurveParas();
+        void updateCurveParas(bool update_dynamic_ons);
 
         bool updateCurveMags();
 

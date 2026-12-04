@@ -188,6 +188,8 @@ namespace zlpanel {
         if (!message_to_update_panels_.check()) {
             return;
         }
+        displayed_dynamic_ons_.pull();
+        const auto& displayed_dynamic_ons = displayed_dynamic_ons_.getReader();
         message_not_off_indices_.clear();
         const auto selected_band = base_.getSelectedBand();
         const auto selected_lr_mode = selected_band < zlp::kBandNum
@@ -197,7 +199,7 @@ namespace zlpanel {
             const auto filter_status = filter_status_[band].load(std::memory_order::relaxed);
             if (filter_status != zlp::FilterStatus::kOff) {
                 message_not_off_indices_.emplace_back(band);
-                const auto dynamic_on = dynamic_ons_[band].load(std::memory_order::relaxed);
+                const auto dynamic_on = displayed_dynamic_ons[band];
                 const auto lr_mode = lr_modes_[band].load(std::memory_order::relaxed);
                 const auto is_same_stereo = selected_band < zlp::kBandNum ? lr_mode == selected_lr_mode : true;
                 single_panel_.updateDrawingParas(band, filter_status, dynamic_on, is_same_stereo);
@@ -248,7 +250,8 @@ namespace zlpanel {
             if (threadShouldExit()) {
                 break;
             }
-            updateCurveParas();
+            const auto update_dynamic_ons = to_update_dynamic_ons_.check();
+            updateCurveParas(update_dynamic_ons);
             if (threadShouldExit()) {
                 break;
             }
@@ -287,6 +290,12 @@ namespace zlpanel {
                 if (threadShouldExit()) {
                     break;
                 }
+            }
+            if (update_dynamic_ons) {
+                // show dynamics after publishing the target fill and handle position.
+                displayed_dynamic_ons_.getWriter() = c_dynamic_ons_;
+                displayed_dynamic_ons_.publish();
+                message_to_update_panels_.signal();
             }
         }
     }
@@ -368,7 +377,7 @@ namespace zlpanel {
         }
     }
 
-    void ResponsePanel::updateCurveParas() {
+    void ResponsePanel::updateCurveParas(const bool update_dynamic_ons) {
         // update filter status
         if (to_update_filter_status_.check()) {
             for (size_t band = 0; band < zlp::kBandNum; ++band) {
@@ -382,18 +391,18 @@ namespace zlpanel {
             to_update_lr_modes_.signal();
         }
         // update dynamic ons
-        if (to_update_dynamic_ons_.check()) {
+        if (update_dynamic_ons) {
             for (size_t band = 0; band < zlp::kBandNum; ++band) {
                 const auto dynamic_on = dynamic_ons_[band].load(std::memory_order::relaxed);
                 if (c_dynamic_ons_[band] != dynamic_on) {
-                    c_dynamic_ons_[band] = dynamic_ons_[band].load(std::memory_order::relaxed);
+                    c_dynamic_ons_[band] = dynamic_on;
+                    to_update_target_y_flags_[band] = dynamic_on;
                     to_update_lr_flags_[static_cast<size_t>(c_lr_modes_[band])] = true;
                     if (!dynamic_on) {
                         dynamic_mags_[band] = base_mags_[band];
                     }
                 }
             }
-            message_to_update_panels_.signal();
         }
         // update lr modes for summing
         if (to_update_lr_modes_.check()) {
@@ -470,7 +479,8 @@ namespace zlpanel {
             const auto target_gain_changed = to_update_target_gain_flags_[band].check();
             const auto side_changed = to_update_side_empty_flags_[band].check();
             to_update_base_y_flags_[band] = to_update_base_y_flags_[band] || empty_changed;
-            to_update_target_y_flags_[band] = to_update_base_y_flags_[band] || target_gain_changed;
+            to_update_target_y_flags_[band] = c_dynamic_ons_[band] &&
+                (to_update_target_y_flags_[band] || to_update_base_y_flags_[band] || target_gain_changed);
             to_update_side_y_flags_[band] = to_update_base_y_flags_[band] || side_changed;
             const auto lr = c_lr_modes_[band];
             to_update_lr_flags_[static_cast<size_t>(lr)] = to_update_lr_flags_[static_cast<size_t>(lr)]
