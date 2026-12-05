@@ -91,7 +91,7 @@ namespace zlpanel {
         scale_label_("", "Scale"),
         scale_slider_("", base.gui,
                       tooltip_helper.getToolTipText(multilingual::kEQMatchDiffSmooth)),
-        slope_label_("", "Slope"),
+        slope_label_("", "Tilt"),
         slope_slider_("", base.gui,
                       tooltip_helper.getToolTipText(multilingual::kEQMatchDiffSlope)),
         limit_combobox_({"6 dB", "12 dB", "30 dB", "Inf"}, base.gui,
