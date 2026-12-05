@@ -58,6 +58,13 @@ namespace zlpanel {
             for (auto& accu : accumulators_) {
                 accu.reset();
             }
+            for (auto& receiver : receivers_) {
+                receiver.reset();
+            }
+            main_signal_samples_ = 0;
+            diff_ready_.store(false, std::memory_order::relaxed);
+            paths_[2].getWriter().clear();
+            paths_[2].publish();
             for (auto& db : drawing_dbs_) {
                 db.store(-1000.f, std::memory_order::relaxed);
             }
@@ -164,6 +171,8 @@ namespace zlpanel {
             for (auto& accu : accumulators_) {
                 accu.prepare(static_cast<size_t>(fft_size_));
             }
+            main_signal_samples_ = 0;
+            diff_ready_.store(false, std::memory_order::relaxed);
             smoother_.prepare(static_cast<size_t>(fft_size_));
             update_smooth = true;
             tilter_.prepare(static_cast<size_t>(fft_size_));
@@ -221,6 +230,7 @@ namespace zlpanel {
             meter_panel->pull(fifo.prepareToRead(num_read),
                               sender.getSampleFIFOs()[0], sender.getSampleFIFOs()[1]);
         }
+        const auto total_consumed = static_cast<size_t>(std::max(num_read, 0));
         if (num_read > fft_size_) {
             (void)fifo.prepareToRead(num_read - fft_size_);
             fifo.finishRead(num_read - fft_size_);
@@ -314,11 +324,11 @@ namespace zlpanel {
             c_b_ = h0;
         }
         // process main FFT & path
-        processMainFFT();
+        processMainFFT(total_consumed);
         // process side FFT & path
         switch (side_mode_.load(std::memory_order::relaxed)) {
         case SideMode::kSide: {
-            processSideFFT();
+            processSideFFT(total_consumed);
             break;
         }
         case SideMode::kPreset: {
@@ -362,11 +372,16 @@ namespace zlpanel {
         triggerAsyncUpdate();
     }
 
-    void MatchFFTPanel::processMainFFT() {
+    void MatchFFTPanel::processMainFFT(const size_t num_samples) {
         constexpr size_t i = 0;
         receivers_[i].forward(zldsp::analyzer::StereoType::kStereo);
         auto& spectrum{receivers_[i].getAbsSqrFFTBuffer()};
-        accumulators_[i].process(spectrum);
+        const bool has_signal = num_samples > 0 &&
+            zldsp::vector::sum(spectrum.data(), spectrum.size()) > kMinSignalPower;
+        if (has_signal) {
+            main_signal_samples_ += num_samples;
+        }
+        accumulators_[i].process(spectrum, has_signal);
         smoother_.smooth(spectrum);
         zldsp::vector::sqr_mag_to_db(raw_dbs_.data(), spectrum.data(), spectrum.size());
         tilter_.tilt(std::span{raw_dbs_.data(), raw_dbs_.size()});
@@ -376,11 +391,13 @@ namespace zlpanel {
         createPath(paths_[i].getWriter());
     }
 
-    void MatchFFTPanel::processSideFFT() {
+    void MatchFFTPanel::processSideFFT(const size_t num_samples) {
         constexpr size_t i = 1;
         receivers_[i].forward(zldsp::analyzer::StereoType::kStereo);
         auto& spectrum{receivers_[i].getAbsSqrFFTBuffer()};
-        accumulators_[i].process(spectrum);
+        const bool has_signal = num_samples > 0 &&
+            zldsp::vector::sum(spectrum.data(), spectrum.size()) > kMinSignalPower;
+        accumulators_[i].process(spectrum, has_signal);
         smoother_.smooth(spectrum);
         zldsp::vector::sqr_mag_to_db(raw_dbs_.data(), spectrum.data(), spectrum.size());
         tilter_.tilt(std::span{raw_dbs_.data(), raw_dbs_.size()});
@@ -542,8 +559,15 @@ namespace zlpanel {
                 }
             }
         }
-        zldsp::vector::fma(ys_.data(), dbs.data(), c_k_, c_b_, ys_.size());
-        createPath(paths_[2].getWriter());
+        const bool is_diff_ready = c_sample_rate_ > 0.0 &&
+            static_cast<double>(main_signal_samples_) >= kMinDiffSignalSeconds * c_sample_rate_;
+        diff_ready_.store(is_diff_ready, std::memory_order::relaxed);
+        if (is_diff_ready) {
+            zldsp::vector::fma(ys_.data(), dbs.data(), c_k_, c_b_, ys_.size());
+            createPath(paths_[2].getWriter());
+        } else {
+            paths_[2].getWriter().clear();
+        }
     }
 
     void MatchFFTPanel::createPath(juce::Path& path) const {
@@ -555,7 +579,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::mouseDown(const juce::MouseEvent& event) {
-        if (c_diff_draw_off_) {
+        if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
             return;
         }
         // update drawing y scaling (to index)
@@ -593,7 +617,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::mouseDrag(const juce::MouseEvent& event) {
-        if (c_diff_draw_off_) {
+        if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
             return;
         }
         const int raw_c_idx = static_cast<int>(std::round(event.position.x * drawing_p_scale_));
@@ -633,7 +657,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::mouseDoubleClick(const juce::MouseEvent&) {
-        if (c_diff_draw_off_) {
+        if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
             return;
         }
         for (auto& db : drawing_dbs_) {

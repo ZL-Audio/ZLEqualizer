@@ -153,15 +153,21 @@ namespace zlpanel {
 
         std::atomic<float> match_limit_{12.f};
 
+        static constexpr double kMinDiffSignalSeconds = 4.0;
+        static constexpr float kMinSignalPower = 1e-8f;
+
+        uint64_t main_signal_samples_{0};
+        std::atomic<bool> diff_ready_{false};
+
         zlchore::thread::Notifier to_reset_analyzer_{};
 
         void runAnalyze(const juce::Thread& thread, MeterDisplayPanel* meter_panel);
 
         void runMatch(const juce::Thread& thread);
 
-        void processMainFFT();
+        void processMainFFT(size_t num_samples);
 
-        void processSideFFT();
+        void processSideFFT(size_t num_samples);
 
         void processTargetPreset();
 

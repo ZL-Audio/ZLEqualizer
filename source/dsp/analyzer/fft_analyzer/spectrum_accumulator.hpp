@@ -9,10 +9,11 @@
 
 #pragma once
 
-#include <span>
-#include <vector>
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 namespace zldsp::analyzer {
     class SpectrumAccumulator {
@@ -26,16 +27,27 @@ namespace zldsp::analyzer {
 
         void reset() {
             sum_count_ = 0;
-            std::ranges::fill(sums_, 0.f);
+            std::ranges::fill(sums_, 0.0);
         }
 
-        void process(std::span<float> spectrum_abs_sqr) {
+        void process(std::span<float> spectrum_abs_sqr, const bool accumulate = true) {
             assert(spectrum_abs_sqr.size() == sums_.size());
-            sum_count_ += 1;
-            const auto mul = 1.0 / static_cast<double>(sum_count_);
-            for (size_t i = 0; i < sums_.size(); ++i) {
-                sums_[i] += spectrum_abs_sqr[i];
-                spectrum_abs_sqr[i] = static_cast<float>(sums_[i] * mul);
+            if (!accumulate && sum_count_ == 0) {
+                std::ranges::fill(spectrum_abs_sqr, 0.f);
+                return;
+            }
+            if (accumulate) {
+                sum_count_ += 1;
+                const auto mul = 1.0 / static_cast<double>(sum_count_);
+                for (size_t i = 0; i < sums_.size(); ++i) {
+                    sums_[i] += static_cast<double>(spectrum_abs_sqr[i]);
+                    spectrum_abs_sqr[i] = static_cast<float>(sums_[i] * mul);
+                }
+            } else {
+                const auto mul = 1.0 / static_cast<double>(sum_count_);
+                for (size_t i = 0; i < sums_.size(); ++i) {
+                    spectrum_abs_sqr[i] = static_cast<float>(sums_[i] * mul);
+                }
             }
         }
 
