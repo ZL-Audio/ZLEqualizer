@@ -297,7 +297,7 @@ namespace zlgui {
     private:
         float font_size_{0.f};
         size_t font_mode_{0};
-        float font_scale_{9.f};
+        float font_scale_{.9f};
         float static_font_size_{0.f};
         UIStyle ui_style_{UIStyle::kSoft};
         ValueStyle value_style_{ValueStyle::kCompact};
