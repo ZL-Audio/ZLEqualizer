@@ -13,7 +13,7 @@
 
 #include "../../interface_definitions.hpp"
 #include "../../label/name_look_and_feel.hpp"
-#include "../extra_slider/snapping_slider.h"
+#include "../extra_slider/snapping_slider.hpp"
 #include "../value_to_text/value_to_text.hpp"
 
 namespace zlgui::slider {

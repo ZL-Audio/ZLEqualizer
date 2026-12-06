@@ -106,7 +106,7 @@ namespace zlgui {
             colour_maps_(std::move(colour_maps)), colour_map_names_(std::move(colour_map_names)) {
             jassert(!colour_maps_.empty());
             jassert(colour_maps_.size() == static_cast<size_t>(colour_map_names_.size()));
-            for (auto& map : colour_maps_) {
+            for ([[maybe_unused]] auto& map : colour_maps_) {
                 jassert(!map.empty());
             }
         }
