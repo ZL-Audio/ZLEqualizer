@@ -111,9 +111,6 @@ namespace zlpanel::multilingual::de {
         "Startet die Anpassung von EQ-Bändern an die Differenzkurve.",
         "Setzt EQ Match zurück, löscht angepasste Bänder, gezeichnete Kurven und gelernte Kurven und startet das Lernen neu.",
         "Regelt die Anzahl der für die Anpassung verwendeten EQ-Bänder.",
-        "Haupt- und Side-Chain-Signale werden analysiert.\nWählen Sie die Quelle der Zielkurve und passen Sie die Differenzkurve an, sobald sie sich stabilisiert hat, bevor Sie die Anpassung starten.",
-        "EQ-Bänder werden an die Differenzkurve angepasst. Dies dauert höchstens einige Sekunden.",
-        "Anpassung abgeschlossen. Bei Bedarf kann die Anzahl der angepassten Bänder noch geändert werden.",
         " "
     };
 }

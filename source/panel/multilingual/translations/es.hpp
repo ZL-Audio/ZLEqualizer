@@ -111,9 +111,6 @@ namespace zlpanel::multilingual::es {
         "Inicia el ajuste de bandas de ecualización a la curva de diferencia.",
         "Restablece EQ Match, borrando las bandas ajustadas, las curvas dibujadas y las curvas aprendidas, y reinicia el aprendizaje.",
         "Ajusta el número de bandas de ecualización usadas para el ajuste.",
-        "Analizando las señales principal y de side-chain.\nSeleccione el origen de la curva objetivo y ajuste la curva de diferencia cuando se estabilice antes de iniciar el ajuste.",
-        "Ajustando bandas de ecualización a la curva de diferencia. Esto puede tardar unos segundos.",
-        "Ajuste completado. Puede modificar el número de bandas ajustadas si es necesario.",
         " "
     };
 }

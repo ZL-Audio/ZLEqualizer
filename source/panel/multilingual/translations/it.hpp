@@ -114,9 +114,6 @@ namespace zlpanel::multilingual::it {
         "Avvia l'adattamento delle bande di equalizzazione alla curva di differenza.",
         "Ripristina EQ Match, cancellando le bande adattate, le curve disegnate e le curve apprese, e riavvia l'apprendimento.",
         "Regola il numero di bande di equalizzazione usate per l'adattamento.",
-        "Analisi dei segnali main-chain e side-chain in corso.\nSeleziona la sorgente della curva target e regola la curva di differenza una volta stabilizzata prima di avviare l'adattamento.",
-        "Adattamento delle bande di equalizzazione alla curva di differenza in corso. Potrebbe richiedere alcuni secondi.",
-        "Adattamento completato. Se necessario, puoi modificare il numero di bande adattate.",
         " "
     };
 }

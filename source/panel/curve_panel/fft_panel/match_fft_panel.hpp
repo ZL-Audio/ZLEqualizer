@@ -14,7 +14,6 @@
 #include "../../../PluginProcessor.hpp"
 #include "../../../gui/gui.hpp"
 #include "../../helper/helper.hpp"
-#include "../../multilingual/tooltip_helper.hpp"
 #include "../../../dsp/analyzer/fft_analyzer/fft_analyzer_receiver.hpp"
 #include "../../../dsp/analyzer/fft_analyzer/spectrum_smoother.hpp"
 #include "../../../dsp/analyzer/fft_analyzer/spectrum_tilter.hpp"

@@ -111,9 +111,6 @@ namespace zlpanel::multilingual::en {
         "Starts fitting EQ bands to the difference curve.",
         "Resets EQ matching, clearing fitted bands, drawn curves, and learned curves, and restarts learning.",
         "Adjusts the number of EQ bands used for fitting.",
-        "Analyzing main-chain and side-chain signals.\nSelect the target curve source and adjust the difference curve once it stabilizes before starting the fit.",
-        "Fitting EQ bands to the difference curve. This may take a few seconds.",
-        "Fitting complete. You can adjust the number of fitted bands if needed.",
         " "
     };
 }

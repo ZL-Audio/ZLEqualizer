@@ -114,9 +114,6 @@ namespace zlpanel::multilingual {
         kEQMatchFit,
         kEQMatchReset,
         kEQMatchNumBand,
-        kEQMatchNotification1,
-        kEQMatchNotification2,
-        kEQMatchNotification3,
 
         kLabelNum
     };
