@@ -78,7 +78,7 @@ namespace zlpanel {
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
 
-        std::atomic<SideMode> side_mode_{SideMode::kSide};
+        std::atomic<SideMode> side_mode_{SideMode::kBalance};
 
         std::atomic<float>& fft_top_db_idx_ref_;
         float c_fft_top_db_{0.f};

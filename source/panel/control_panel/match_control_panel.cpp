@@ -198,9 +198,9 @@ namespace zlpanel {
 
         draw_button_.getButton().setToggleState(true, juce::dontSendNotification);
         match_fft_panel_.setDiffDrawOn(true);
-        target_box_.getBox().setSelectedItemIndex(0, juce::dontSendNotification);
-        target_mode_ = MatchFFTPanel::SideMode::kSide;
-        match_fft_panel_.setSideMode(MatchFFTPanel::SideMode::kSide);
+        target_mode_ = MatchFFTPanel::SideMode::kBalance;
+        target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
+        match_fft_panel_.setSideMode(target_mode_);
         shift_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
         match_fft_panel_.setDiffShift(0.f);
         scale_slider_.getSlider().setValue(1.0, juce::dontSendNotification);

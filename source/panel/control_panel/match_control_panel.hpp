@@ -67,7 +67,7 @@ namespace zlpanel {
 
         zlgui::slider::CompactLinearSlider<false, false, false> num_band_slider_;
 
-        MatchFFTPanel::SideMode target_mode_{MatchFFTPanel::SideMode::kSide};
+        MatchFFTPanel::SideMode target_mode_{MatchFFTPanel::SideMode::kBalance};
 
         std::unique_ptr<juce::FileChooser> chooser_;
         const juce::File kPresetDirectory =
