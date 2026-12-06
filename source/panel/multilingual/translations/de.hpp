@@ -109,6 +109,7 @@ namespace zlpanel::multilingual::de {
         "Regelt die Neigung (Tilt) der Differenzkurve.",
         "Wählt die maximal zulässige Verstärkungsamplitude für EQ Match aus.",
         "Startet die Anpassung von EQ-Bändern an die Differenzkurve.",
+        "Setzt EQ Match zurück, löscht angepasste Bänder, gezeichnete Kurven und gelernte Kurven und startet das Lernen neu.",
         "Regelt die Anzahl der für die Anpassung verwendeten EQ-Bänder.",
         "Haupt- und Side-Chain-Signale werden analysiert.\nWählen Sie die Quelle der Zielkurve und passen Sie die Differenzkurve an, sobald sie sich stabilisiert hat, bevor Sie die Anpassung starten.",
         "EQ-Bänder werden an die Differenzkurve angepasst. Dies dauert höchstens einige Sekunden.",

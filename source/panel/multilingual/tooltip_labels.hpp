@@ -112,6 +112,7 @@ namespace zlpanel::multilingual {
         kEQMatchDiffSlope,
         kEQMatchLimit,
         kEQMatchFit,
+        kEQMatchReset,
         kEQMatchNumBand,
         kEQMatchNotification1,
         kEQMatchNotification2,

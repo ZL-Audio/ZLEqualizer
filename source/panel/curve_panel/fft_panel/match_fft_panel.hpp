@@ -148,7 +148,10 @@ namespace zlpanel {
         std::atomic<float> diff_slope_{0.f};
         zlchore::thread::Notifier to_update_diff_slope_{};
 
-        std::atomic<MatchPhase> match_phase_{MatchPhase::kAnalyze};
+        uint64_t next_fit_id_{0};
+        std::atomic<uint64_t> current_fit_id_{0};
+        std::atomic<uint64_t> active_fit_id_{0};
+        std::atomic<uint64_t> published_fit_id_{0};
         TriBuffer<zlchore::eq_match::FitResult> match_result_;
 
         std::atomic<float> match_limit_{12.f};
@@ -160,10 +163,11 @@ namespace zlpanel {
         std::atomic<bool> diff_ready_{false};
 
         zlchore::thread::Notifier to_reset_analyzer_{};
+        bool pending_fifo_discard_{false};
 
         void runAnalyze(const juce::Thread& thread, MeterDisplayPanel* meter_panel);
 
-        void runMatch(const juce::Thread& thread);
+        void runMatch(const juce::Thread& thread, uint64_t fit_id);
 
         void processMainFFT(size_t num_samples);
 

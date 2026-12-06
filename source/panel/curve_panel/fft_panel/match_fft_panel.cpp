@@ -63,18 +63,28 @@ namespace zlpanel {
             }
             main_signal_samples_ = 0;
             diff_ready_.store(false, std::memory_order::relaxed);
+            pending_fifo_discard_ = true;
+            std::ranges::fill(dbs_[0], 0.f);
+            paths_[0].getWriter().clear();
+            paths_[0].publish();
+            if (side_mode_.load(std::memory_order::acquire) == SideMode::kSide) {
+                paths_[1].getWriter().clear();
+                paths_[1].publish();
+            }
             paths_[2].getWriter().clear();
             paths_[2].publish();
+            std::ranges::fill(c_drawing_dbs_, -1000.f);
             for (auto& db : drawing_dbs_) {
                 db.store(-1000.f, std::memory_order::relaxed);
             }
             to_update_drawing_.signal();
         }
-        if (match_phase_.load(std::memory_order::relaxed) == MatchPhase::kAnalyze) {
+        if (const auto fit_id = active_fit_id_.load(std::memory_order::acquire); fit_id == 0) {
             runAnalyze(thread, meter_panel);
         } else {
-            runMatch(thread);
-            match_phase_.store(MatchPhase::kAnalyze, std::memory_order::release);
+            runMatch(thread, fit_id);
+            auto expected = fit_id;
+            active_fit_id_.compare_exchange_strong(expected, 0, std::memory_order::acq_rel);
         }
     }
 
@@ -141,11 +151,19 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::setMatchPhase(const MatchPhase match_phase) {
-        match_phase_.store(match_phase, std::memory_order::relaxed);
+        if (match_phase == MatchPhase::kMatch) {
+            const auto fit_id = ++next_fit_id_;
+            current_fit_id_.store(fit_id, std::memory_order::release);
+            active_fit_id_.store(fit_id, std::memory_order::release);
+        } else {
+            current_fit_id_.store(0, std::memory_order::release);
+            active_fit_id_.store(0, std::memory_order::release);
+            cancelPendingUpdate();
+        }
     }
 
     MatchFFTPanel::MatchPhase MatchFFTPanel::getMatchPhase() const {
-        return match_phase_.load(std::memory_order::relaxed);
+        return current_fit_id_.load(std::memory_order::acquire) != 0 ? MatchPhase::kMatch : MatchPhase::kAnalyze;
     }
 
     void MatchFFTPanel::setMatchLimit(const float match_limit) {
@@ -216,11 +234,20 @@ namespace zlpanel {
             to_update_xs_para_.signal();
             to_update_ys_para_.signal();
             to_update_target_curve_.signal();
+            to_update_diff_slope_.signal();
+            {
+                std::lock_guard lock{load_freq_mutex_};
+                if (!preset_freqs_.empty()) {
+                    to_update_preset_.signal();
+                }
+            }
         }
         // receiver pull data
+        const bool discard_fifo = pending_fifo_discard_;
+        pending_fifo_discard_ = false;
         auto& fifo{sender.getAbstractFIFO()};
         const auto num_ready = fifo.getNumReady();
-        auto num_read = num_ready / 4 * 3;
+        auto num_read = discard_fifo ? num_ready : num_ready / 4 * 3;
         // meter the consumed samples before trimming the FFT history
         if (meter_panel != nullptr) {
             // include the final samples when playback stops
@@ -230,16 +257,24 @@ namespace zlpanel {
             meter_panel->pull(fifo.prepareToRead(num_read),
                               sender.getSampleFIFOs()[0], sender.getSampleFIFOs()[1]);
         }
-        const auto total_consumed = static_cast<size_t>(std::max(num_read, 0));
-        if (num_read > fft_size_) {
-            (void)fifo.prepareToRead(num_read - fft_size_);
-            fifo.finishRead(num_read - fft_size_);
-            num_read = fft_size_;
+        size_t total_consumed = 0;
+        if (discard_fifo) {
+            if (num_read > 0) {
+                (void)fifo.prepareToRead(num_read);
+                fifo.finishRead(num_read);
+            }
+        } else {
+            total_consumed = static_cast<size_t>(std::max(num_read, 0));
+            if (num_read > fft_size_) {
+                (void)fifo.prepareToRead(num_read - fft_size_);
+                fifo.finishRead(num_read - fft_size_);
+                num_read = fft_size_;
+            }
+            const auto range = fifo.prepareToRead(num_read);
+            receivers_[0].pull(range, sender.getSampleFIFOs()[0]);
+            receivers_[1].pull(range, sender.getSampleFIFOs()[2]);
+            fifo.finishRead(num_read);
         }
-        const auto range = fifo.prepareToRead(num_read);
-        receivers_[0].pull(range, sender.getSampleFIFOs()[0]);
-        receivers_[1].pull(range, sender.getSampleFIFOs()[2]);
-        fifo.finishRead(num_read);
         sender.getLock().unlock();
         if (thread.threadShouldExit()) {
             return;
@@ -357,18 +392,23 @@ namespace zlpanel {
         }
     }
 
-    void MatchFFTPanel::runMatch(const juce::Thread& thread) {
+    void MatchFFTPanel::runMatch(const juce::Thread& thread, const uint64_t fit_id) {
         zldsp::vector::aligned_vector<float> diffs;
         diffs.resize(dbs_[0].size());
         zldsp::vector::multiply(diffs.data(), dbs_[0].data(), -1.f, dbs_[0].size());
         const auto match_limit = match_limit_.load(std::memory_order::relaxed);
         zldsp::vector::clamp(diffs.data(), -match_limit, match_limit, diffs.size());
+        const auto should_stop = [&thread, this, fit_id] {
+            return thread.threadShouldExit()
+                || active_fit_id_.load(std::memory_order::acquire) != fit_id;
+        };
         match_result_.getWriter() = zlchore::eq_match::fit(
-            c_sample_rate_, freqs_, diffs, zlp::kBandNum, [&thread] { return thread.threadShouldExit(); });
-        if (thread.threadShouldExit()) {
+            c_sample_rate_, freqs_, diffs, zlp::kBandNum, should_stop);
+        if (should_stop()) {
             return;
         }
         match_result_.publish();
+        published_fit_id_.store(fit_id, std::memory_order::release);
         triggerAsyncUpdate();
     }
 
@@ -422,7 +462,7 @@ namespace zlpanel {
                 std::lock_guard lock{load_db_mutex_};
                 preset_dbs = preset_dbs_;
             }
-            {
+            if (!preset_freqs.empty() && preset_freqs.size() == preset_dbs.size()) {
                 zldsp::interpolation::SeqMakima<float> interpolator{
                     preset_freqs.data(), preset_dbs.data(), preset_freqs.size(), 0.f, 0.f};
                 interpolator.prepare();
@@ -667,6 +707,12 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::handleAsyncUpdate() {
+        const auto expected_fit_id = current_fit_id_.load(std::memory_order::acquire);
+        const auto finished_fit_id = published_fit_id_.load(std::memory_order::acquire);
+        if (expected_fit_id == 0 || finished_fit_id != expected_fit_id) {
+            return;
+        }
+        current_fit_id_.store(0, std::memory_order::release);
         match_result_.pull();
         const auto maximum = match_result_.getReader().by_band_count.size() - 1;
         const auto suggested = match_result_.getReader().suggested_num_bands;
@@ -685,6 +731,16 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::resetAnalyzer() {
+        current_fit_id_.store(0, std::memory_order::release);
+        active_fit_id_.store(0, std::memory_order::release);
+        cancelPendingUpdate();
+        stopTimer();
+        p_ref_.getController().setMatchBypassON(false);
+        diff_ready_.store(false, std::memory_order::relaxed);
+        for (auto& db : drawing_dbs_) {
+            db.store(-1000.f, std::memory_order::relaxed);
+        }
+        to_update_drawing_.signal();
         to_reset_analyzer_.signal();
     }
 

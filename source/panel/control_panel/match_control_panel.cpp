@@ -99,6 +99,10 @@ namespace zlpanel {
         fit_start_button_(base.gui,
                           juce::Drawable::createFromImageData(BinaryData::start_svg, BinaryData::start_svgSize),
                           false, tooltip_helper.getToolTipText(multilingual::kEQMatchFit)),
+        fit_reset_button_(base.gui,
+                          juce::Drawable::createFromImageData(
+                              BinaryData::reset_svg, BinaryData::reset_svgSize),
+                          false, tooltip_helper.getToolTipText(multilingual::kEQMatchReset)),
         num_band_slider_("", base.gui,
                          tooltip_helper.getToolTipText(multilingual::kEQMatchNumBand)) {
         juce::ignoreUnused(p_ref_);
@@ -171,23 +175,18 @@ namespace zlpanel {
             if (match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch) {
                 return;
             }
-            for (size_t band = 0; band < zlp::kBandNum; ++band) {
-                const auto band_s = std::to_string(band);
-                band_helper::turnOffBand(p_ref_, band);
-                auto* stereo_para = p_ref_.parameters_.getParameter(zlp::PLRMode::kID + band_s);
-                updateValue(stereo_para, 0.f);
-                auto* dynamic_para = p_ref_.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
-                updateValue(dynamic_para, 0.f);
-                const auto max_idx = std::round(p_ref_.parameters_NA_.getRawParameterValue(
-                    zlstate::PEQMaxDB::kID)->load(std::memory_order::relaxed));
-                band_helper::turnOnOffDynamic(p_ref_, band, false,
-                                              base_.getCurveDBScale(static_cast<size_t>(max_idx)));
-            }
+            clearAllBands();
+            base_.setPanelProperty(zlgui::PanelSettingIdx::kMaximumNumBand, 0.0);
             base_.setPanelProperty(zlgui::PanelSettingIdx::kSuggestedNumBand, 0.0);
             base_.setPanelProperty(zlgui::PanelSettingIdx::kMatchPanel, 2.0);
             match_fft_panel_.setMatchPhase(MatchFFTPanel::MatchPhase::kMatch);
         };
         addAndMakeVisible(fit_start_button_);
+
+        fit_reset_button_.getButton().onClick = [this]() {
+            resetMatch();
+        };
+        addAndMakeVisible(fit_reset_button_);
 
         num_band_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(
             0.0, static_cast<double>(zlp::kBandNum), 1.0));
@@ -196,6 +195,20 @@ namespace zlpanel {
                 std::round(num_band_slider_.getSlider().getValue())));
         };
         addChildComponent(num_band_slider_);
+
+        draw_button_.getButton().setToggleState(true, juce::dontSendNotification);
+        match_fft_panel_.setDiffDrawOn(true);
+        target_box_.getBox().setSelectedItemIndex(0, juce::dontSendNotification);
+        target_mode_ = MatchFFTPanel::SideMode::kSide;
+        match_fft_panel_.setSideMode(MatchFFTPanel::SideMode::kSide);
+        shift_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
+        match_fft_panel_.setDiffShift(0.f);
+        scale_slider_.getSlider().setValue(1.0, juce::dontSendNotification);
+        match_fft_panel_.setDiffScale(1.f);
+        slope_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
+        match_fft_panel_.setDiffSlope(0.f);
+        limit_combobox_.getBox().setSelectedItemIndex(1, juce::dontSendNotification);
+        match_fft_panel_.setMatchLimit(12.f);
 
         base_.getPanelValueTree().addListener(this);
     }
@@ -218,7 +231,7 @@ namespace zlpanel {
         const auto button_size = getButtonSize(font_size);
         const auto padding = getPaddingSize(font_size);
 
-        return 5 * padding + 2 * (padding / 2) + 2 * small_slider_width + 4 * button_size;
+        return 6 * padding + 2 * (padding / 2) + 3 * small_slider_width + 2 * button_size;
     }
 
     void MatchControlPanel::resized() {
@@ -267,13 +280,23 @@ namespace zlpanel {
         }
         bound.removeFromLeft(padding);
         {
-            auto temp_bound = bound.removeFromLeft(2 * button_size);
-            limit_combobox_.setBounds(temp_bound.removeFromTop(button_size));
+            auto temp_bound = bound.removeFromLeft(small_slider_width + padding);
+            {
+                const auto box_bound = temp_bound.removeFromTop(button_size);
+                limit_combobox_.setBounds(box_bound.withSizeKeepingCentre(box_bound.getWidth(), box_height));
+            }
             temp_bound.removeFromTop(padding);
-            num_band_slider_.setBounds(temp_bound.removeFromBottom(temp_bound.getHeight() / 2));
-            num_band_slider_.getSlider().setMouseDragSensitivity(small_slider_width);
-            temp_bound.removeFromBottom(padding);
-            fit_start_button_.setBounds(temp_bound.withSizeKeepingCentre(button_size, button_size));
+            {
+                auto t_bound = temp_bound.removeFromTop(button_size);
+                const auto button_bound1 = t_bound.removeFromLeft(t_bound.getWidth() / 2);
+                fit_start_button_.setBounds(button_bound1.withSizeKeepingCentre(button_size, button_size));
+                fit_reset_button_.setBounds(t_bound.withSizeKeepingCentre(button_size, button_size));
+            }
+            temp_bound.removeFromTop(padding);
+            {
+                num_band_slider_.setBounds(temp_bound);
+                num_band_slider_.getSlider().setMouseDragSensitivity(small_slider_width);
+            }
         }
     }
 
@@ -284,19 +307,31 @@ namespace zlpanel {
         [[maybe_unused]] const auto migration_result = migrateLegacyPresets(kPresetDirectory);
         [[maybe_unused]] const auto creation_result = ensureDirectoryExists(kPresetDirectory);
 
-        draw_button_.getButton().setToggleState(true, juce::sendNotificationSync);
-        match_fft_panel_.setDiffDrawOn(true);
-        target_box_.getBox().setSelectedItemIndex(0, juce::dontSendNotification);
-        target_mode_ = MatchFFTPanel::SideMode::kSide;
-        match_fft_panel_.setSideMode(MatchFFTPanel::SideMode::kSide);
-        shift_slider_.getSlider().setValue(0.0, juce::sendNotificationSync);
-        match_fft_panel_.setDiffShift(0.f);
-        scale_slider_.getSlider().setValue(1.0, juce::sendNotificationSync);
-        match_fft_panel_.setDiffScale(1.f);
-        slope_slider_.getSlider().setValue(0.0, juce::sendNotificationSync);
-        match_fft_panel_.setDiffSlope(0.f);
-        limit_combobox_.getBox().setSelectedItemIndex(1, juce::sendNotificationSync);
-        match_fft_panel_.setMatchLimit(12.f);
+        resetMatch();
+    }
+
+    void MatchControlPanel::clearAllBands() const {
+        for (size_t band = 0; band < zlp::kBandNum; ++band) {
+            const auto band_s = std::to_string(band);
+            band_helper::turnOffBand(p_ref_, band);
+            auto* stereo_para = p_ref_.parameters_.getParameter(zlp::PLRMode::kID + band_s);
+            updateValue(stereo_para, 0.f);
+            auto* dynamic_para = p_ref_.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
+            updateValue(dynamic_para, 0.f);
+            band_helper::turnOnOffDynamic(p_ref_, band, false, 0.f);
+        }
+    }
+
+    void MatchControlPanel::resetMatch() const {
+        const auto status_value = static_cast<double>(
+            base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel));
+        match_fft_panel_.resetAnalyzer();
+        if (status_value > 1.5) {
+            clearAllBands();
+        }
+        base_.setPanelProperty(zlgui::PanelSettingIdx::kMaximumNumBand, 0.0);
+        base_.setPanelProperty(zlgui::PanelSettingIdx::kSuggestedNumBand, 0.0);
+        base_.setPanelProperty(zlgui::PanelSettingIdx::kMatchPanel, 1.0);
     }
 
     void MatchControlPanel::saveToPreset() {
@@ -330,8 +365,7 @@ namespace zlpanel {
             juce::FileBrowserComponent::canSelectFiles;
         chooser_->launchAsync(settingOpenFlags, [this](const juce::FileChooser& chooser) {
             // keep the current target until the preset is validated
-            target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_),
-                                                     juce::dontSendNotification);
+            target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
             if (chooser.getResults().size() <= 0) { return; }
             const juce::File preset_file(chooser.getResult());
             juce::FileInputStream input(preset_file);
@@ -348,8 +382,7 @@ namespace zlpanel {
             }
             match_fft_panel_.loadFromPreset(preset_freqs_, preset_dbs_);
             target_mode_ = MatchFFTPanel::SideMode::kPreset;
-            target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_),
-                                                     juce::dontSendNotification);
+            target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
             match_fft_panel_.setSideMode(target_mode_);
         });
     }

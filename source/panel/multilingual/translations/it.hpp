@@ -112,6 +112,7 @@ namespace zlpanel::multilingual::it {
         "Regola la pendenza di inclinazione della curva di differenza.",
         "Seleziona l'ampiezza massima consentita del guadagno per EQ Match.",
         "Avvia l'adattamento delle bande di equalizzazione alla curva di differenza.",
+        "Ripristina EQ Match, cancellando le bande adattate, le curve disegnate e le curve apprese, e riavvia l'apprendimento.",
         "Regola il numero di bande di equalizzazione usate per l'adattamento.",
         "Analisi dei segnali main-chain e side-chain in corso.\nSeleziona la sorgente della curva target e regola la curva di differenza una volta stabilizzata prima di avviare l'adattamento.",
         "Adattamento delle bande di equalizzazione alla curva di differenza in corso. Potrebbe richiedere alcuni secondi.",

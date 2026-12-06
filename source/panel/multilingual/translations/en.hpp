@@ -109,6 +109,7 @@ namespace zlpanel::multilingual::en {
         "Adjusts the tilt slope of the difference curve.",
         "Selects the maximum allowed gain magnitude for EQ matching.",
         "Starts fitting EQ bands to the difference curve.",
+        "Resets EQ matching, clearing fitted bands, drawn curves, and learned curves, and restarts learning.",
         "Adjusts the number of EQ bands used for fitting.",
         "Analyzing main-chain and side-chain signals.\nSelect the target curve source and adjust the difference curve once it stabilizes before starting the fit.",
         "Fitting EQ bands to the difference curve. This may take a few seconds.",

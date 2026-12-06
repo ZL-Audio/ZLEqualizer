@@ -63,6 +63,8 @@ namespace zlpanel {
 
         zlgui::button::ClickButton fit_start_button_;
 
+        zlgui::button::ClickButton fit_reset_button_;
+
         zlgui::slider::CompactLinearSlider<false, false, false> num_band_slider_;
 
         MatchFFTPanel::SideMode target_mode_{MatchFFTPanel::SideMode::kSide};
@@ -76,6 +78,10 @@ namespace zlpanel {
         std::vector<float> preset_freqs_, preset_dbs_{};
 
         void visibilityChanged() override;
+
+        void clearAllBands() const;
+
+        void resetMatch() const;
 
         void saveToPreset();
 
