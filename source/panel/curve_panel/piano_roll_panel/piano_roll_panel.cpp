@@ -258,7 +258,8 @@ namespace zlpanel {
 
     void PianoRollPanel::mouseDoubleClick(const juce::MouseEvent& event) {
         endGesture();
-        if (!piano_roll_visible_ || !event.mods.isLeftButtonDown()) {
+        if (!piano_roll_visible_ || !event.mods.isLeftButtonDown()
+            || static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel)) > .5) {
             return;
         }
         const auto note = keys_panel_.getNoteAt(event.position);
