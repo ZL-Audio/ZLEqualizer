@@ -12,6 +12,17 @@
 #include <utility>
 
 namespace zlgui::combobox {
+    namespace {
+        template <typename Item>
+        void setPopupItemTooltip(Item& item, const juce::String& tooltip) {
+            if constexpr (requires { item.tooltipText = tooltip; }) {
+                item.tooltipText = tooltip;
+            } else {
+                juce::ignoreUnused(item, tooltip);
+            }
+        }
+    }
+
     CompactCombobox::CompactCombobox(const juce::StringArray& choices,
                                      UIBase& base, const juce::String& tooltip_text,
                                      const std::vector<juce::String>& item_labels) :
@@ -25,7 +36,7 @@ namespace zlgui::combobox {
                 juce::PopupMenu::Item item;
                 item.itemID = i + 1;
                 item.text = choices[i];
-                item.tooltipText = item_labels[static_cast<size_t>(i)];
+                setPopupItemTooltip(item, item_labels[static_cast<size_t>(i)]);
                 item.isEnabled = true;
                 item.isTicked = false;
                 menu->addItem(std::move(item));
@@ -57,7 +68,7 @@ namespace zlgui::combobox {
             item.itemID = static_cast<int>(i + 1);
             item.text = "";
             if (i < item_labels.size()) {
-                item.tooltipText = item_labels[i];
+                setPopupItemTooltip(item, item_labels[i]);
             }
             item.isEnabled = true;
             item.isTicked = false;
