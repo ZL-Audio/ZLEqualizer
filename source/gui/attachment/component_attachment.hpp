@@ -9,12 +9,25 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include "../../chore/thread/notifier.hpp"
-
 namespace zlgui::attachment {
+    namespace detail {
+        inline void signalFlag(std::atomic<bool>& flag) noexcept {
+            flag.store(true, std::memory_order_release);
+        }
+
+        inline bool consumeFlag(std::atomic<bool>& flag) noexcept {
+            if (!flag.load(std::memory_order_relaxed)) {
+                return false;
+            }
+            return flag.exchange(false, std::memory_order_acquire);
+        }
+    }
+
     class ComponentAttachment {
     public:
         virtual ~ComponentAttachment() = default;
@@ -22,13 +35,13 @@ namespace zlgui::attachment {
         virtual void updateComponent() = 0;
 
     protected:
-        void signalUpdate(zlchore::thread::Notifier& updater_flag) {
-            update_flag_.signal();
-            updater_flag.signal();
+        void signalUpdate(std::atomic<bool>& updater_flag) noexcept {
+            detail::signalFlag(update_flag_);
+            detail::signalFlag(updater_flag);
         }
 
-        bool checkUpdate() {
-            return update_flag_.check();
+        bool checkUpdate() noexcept {
+            return detail::consumeFlag(update_flag_);
         }
 
         class ParameterUpdateGuard {
@@ -61,7 +74,7 @@ namespace zlgui::attachment {
         }
 
     private:
-        zlchore::thread::Notifier update_flag_;
+        std::atomic<bool> update_flag_{false};
         bool updating_from_parameter_{false};
     };
 }

@@ -13,7 +13,6 @@
 #include <unordered_set>
 
 #include "component_attachment.hpp"
-#include "../../chore/thread/notifier.hpp"
 
 namespace zlgui::attachment {
     class ComponentUpdater {
@@ -32,17 +31,17 @@ namespace zlgui::attachment {
         }
 
         void updateComponents() {
-            if (updater_flag_.check()) {
+            if (detail::consumeFlag(updater_flag_)) {
                 for (auto& attachment : attachments_) {
                     attachment->updateComponent();
                 }
             }
         }
 
-        auto& getFlag() { return updater_flag_; }
+        std::atomic<bool>& getFlag() noexcept { return updater_flag_; }
 
     private:
         std::unordered_set<ComponentAttachment*> attachments_;
-        zlchore::thread::Notifier updater_flag_{true};
+        std::atomic<bool> updater_flag_{true};
     };
 }
