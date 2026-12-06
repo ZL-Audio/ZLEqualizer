@@ -11,6 +11,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "../../interface_definitions.hpp"
+
 namespace zlgui::slider {
     template <bool kAllowWheelWhileMouseDown = false>
     class SnappingSlider final : public juce::Slider {

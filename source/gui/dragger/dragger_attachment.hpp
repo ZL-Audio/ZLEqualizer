@@ -10,7 +10,7 @@
 #pragma once
 
 #include "../attachment/component_updater.hpp"
-#include "dragger.hpp"
+#include "dragger_component.hpp"
 
 namespace zlgui::attachment {
     template <bool kUpdateFromAPVTS = true, bool kXAttach = true>
