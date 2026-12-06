@@ -326,8 +326,7 @@ namespace zlpanel {
             c_width *= static_cast<float>(std::log((sample_rate * .5 - 0.1) * 0.1) / std::log(fft_max * 0.1));
             const auto temp_scale = static_cast<float>(1.0 / std::log(sample_rate * 0.5 / 10.0)) * c_width;
             const auto temp_bias = std::log(static_cast<float>(10.0)) * temp_scale;
-            xs_[0] = std::log(freqs_[1] * .5f) * temp_scale - temp_bias;
-            for (size_t i = 1; i < xs_.size(); ++i) {
+            for (size_t i = 0; i < xs_.size(); ++i) {
                 xs_[i] = std::log(freqs_[i]) * temp_scale - temp_bias;
             }
         }
@@ -489,8 +488,7 @@ namespace zlpanel {
         if (to_update_target_curve_.check()) {
             std::vector<float> ws(kNumPoints);
             const auto freq_scale = static_cast<float>(2.0 * std::numbers::pi / c_sample_rate_);
-            ws[0] = freqs_[1] * 0.5f * freq_scale;
-            for (size_t j = 1; j < kNumPoints; ++j) {
+            for (size_t j = 0; j < kNumPoints; ++j) {
                 ws[j] = freqs_[j] * freq_scale;
             }
 
@@ -526,8 +524,7 @@ namespace zlpanel {
         if (to_update_target_curve_.check()) {
             std::vector<float> ws(kNumPoints);
             const auto freq_scale = static_cast<float>(2.0 * std::numbers::pi / c_sample_rate_);
-            ws[0] = freqs_[1] * 0.5f * freq_scale;
-            for (size_t j = 1; j < kNumPoints; ++j) {
+            for (size_t j = 0; j < kNumPoints; ++j) {
                 ws[j] = freqs_[j] * freq_scale;
             }
 
@@ -544,14 +541,7 @@ namespace zlpanel {
             lpf.updateMagnitudeSquare(ws, lpf_mag);
 
             std::lock_guard lock{save_db_mutex_};
-            {
-                size_t j = 0;
-                const auto mag_sq = hpf_mag[j] * lpf_mag[j];
-                const auto filter_db = zldsp::chore::squareGainToDecibels(mag_sq);
-                const auto tilt_db = static_cast<float>(std::log2(freqs_[1] * 0.5f / 1000.0) * 1.5);
-                dbs_[i][j] = filter_db + tilt_db - 30.f;
-            }
-            for (size_t j = 1; j < kNumPoints; ++j) {
+            for (size_t j = 0; j < kNumPoints; ++j) {
                 const auto mag_sq = hpf_mag[j] * lpf_mag[j];
                 const auto filter_db = zldsp::chore::squareGainToDecibels(mag_sq);
                 const auto tilt_db = static_cast<float>(std::log2(freqs_[j] / 1000.0) * 1.5);
