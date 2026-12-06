@@ -21,6 +21,7 @@
 #include "../../../dsp/interpolation/interpolation.hpp"
 #include "../../../chore/eq_match/eq_match_optimizer.hpp"
 #include "../../../chore/thread/notifier.hpp"
+#include "match_legend_panel.hpp"
 
 namespace zlpanel {
     class MeterDisplayPanel;
@@ -76,6 +77,7 @@ namespace zlpanel {
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
+        MatchLegendPanel legend_panel_;
 
         std::atomic<SideMode> side_mode_{SideMode::kBalance};
 

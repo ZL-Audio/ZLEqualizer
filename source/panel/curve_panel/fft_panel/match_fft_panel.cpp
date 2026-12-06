@@ -16,6 +16,7 @@ namespace zlpanel {
     MatchFFTPanel::MatchFFTPanel(PluginProcessor& p, zlgui::UIState& base) :
         p_ref_(p),
         base_(base),
+        legend_panel_(base),
         fft_top_db_idx_ref_(*p.parameters_NA_.getRawParameterValue(zlstate::PFFTTopDB::kID)),
         fft_min_db_idx_ref_(*p.parameters_NA_.getRawParameterValue(zlstate::PFFTMinDB::kID)),
         eq_max_db_idx_ref_(*p.parameters_NA_.getRawParameterValue(zlstate::PEQMaxDB::kID)),
@@ -30,6 +31,7 @@ namespace zlpanel {
             db.store(-1000.f, std::memory_order::relaxed);
         }
         std::ranges::fill(c_drawing_dbs_, -1000.f);
+        addAndMakeVisible(legend_panel_);
     }
 
     MatchFFTPanel::~MatchFFTPanel() {
@@ -100,6 +102,13 @@ namespace zlpanel {
         to_update_xs_para_.signal();
         to_update_ys_para_.signal();
         to_update_curve_para_.signal();
+
+        const juce::Rectangle<int> legend_bound{0, 0, legend_panel_.getIdealWidth(), legend_panel_.getIdealHeight()};
+        if (legend_panel_.getBounds() == legend_bound) {
+            legend_panel_.repaint();
+        } else {
+            legend_panel_.setBounds(legend_bound);
+        }
     }
 
     void MatchFFTPanel::loadFromPreset(const std::vector<float>& freqs, const std::vector<float>& dbs) {
