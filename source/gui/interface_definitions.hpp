@@ -104,7 +104,11 @@ namespace zlgui {
 
         UIBase(std::vector<std::vector<juce::Colour>> colour_maps, juce::StringArray colour_map_names) :
             colour_maps_(std::move(colour_maps)), colour_map_names_(std::move(colour_map_names)) {
+            jassert(!colour_maps_.empty());
             jassert(colour_maps_.size() == static_cast<size_t>(colour_map_names_.size()));
+            for (auto& map : colour_maps_) {
+                jassert(!map.empty());
+            }
         }
 
         juce::Colour getThemeColour(const ThemeColour idx) const {
@@ -120,7 +124,7 @@ namespace zlgui {
         }
 
         const std::vector<juce::Colour>& getColourMap(const size_t idx) const {
-            return colour_maps_[idx];
+            return colour_maps_[idx % colour_maps_.size()];
         }
 
         void setFontMode(const size_t font_mode) {
@@ -197,11 +201,13 @@ namespace zlgui {
         }
 
         juce::Colour getColourMap1(const size_t idx) const {
-            return colour_maps_[colour_map1_idx_][idx % colour_maps_[colour_map1_idx_].size()];
+            const auto& map = getColourMap(colour_map1_idx_);
+            return map[idx % map.size()];
         }
 
         juce::Colour getColourMap2(const size_t idx) const {
-            return colour_maps_[colour_map2_idx_][idx % colour_maps_[colour_map2_idx_].size()];
+            const auto& map = getColourMap(colour_map2_idx_);
+            return map[idx % map.size()];
         }
 
         float getSensitivity(const SensitivityIdx idx) const {
@@ -250,11 +256,11 @@ namespace zlgui {
 
         size_t getCMap1Idx() const { return colour_map1_idx_; }
 
-        void setCMap1Idx(const size_t x) { colour_map1_idx_ = x; }
+        void setCMap1Idx(const size_t x) { colour_map1_idx_ = x % colour_maps_.size(); }
 
         size_t getCMap2Idx() const { return colour_map2_idx_; }
 
-        void setCMap2Idx(const size_t x) { colour_map2_idx_ = x; }
+        void setCMap2Idx(const size_t x) { colour_map2_idx_ = x % colour_maps_.size(); }
 
         static juce::Rectangle<float> getRoundedShadowRectangleArea(juce::Rectangle<float> box_bounds,
                                                                     float corner_size,
@@ -302,8 +308,8 @@ namespace zlgui {
         std::atomic<size_t> tooltip_lang_id_{1};
         std::atomic<bool> is_mouse_wheel_shift_reverse_{false};
         std::atomic<bool> is_slider_double_click_open_editor_{false};
-        size_t colour_map1_idx_{1};
-        size_t colour_map2_idx_{5};
+        size_t colour_map1_idx_{0};
+        size_t colour_map2_idx_{0};
         const std::vector<std::vector<juce::Colour>> colour_maps_;
         const juce::StringArray colour_map_names_;
 
