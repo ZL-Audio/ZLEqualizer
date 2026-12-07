@@ -17,7 +17,6 @@
 #include "accessibility/accessible_layer.hpp"
 #endif
 #include "panel/main_panel.hpp"
-#include "gui/gui.hpp"
 #include "state/state.hpp"
 
 //==============================================================================

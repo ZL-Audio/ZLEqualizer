@@ -11,7 +11,9 @@
 
 #include "../../state/ui_state.hpp"
 
-#include "../../gui/gui.hpp"
+#include "../../gui/colour_selector/colour_map_selector.hpp"
+#include "../../gui/colour_selector/colour_opacity_selector.hpp"
+#include "../../gui/label/name_look_and_feel.hpp"
 #include "../../PluginProcessor.hpp"
 #include "../helper/panel_constants.hpp"
 

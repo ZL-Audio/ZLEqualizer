@@ -11,6 +11,9 @@
 
 #include "../../../../state/ui_state.hpp"
 
+#include "../../../../gui/attachment/combobox_attachment.hpp"
+#include "../../../../gui/attachment/component_updater.hpp"
+#include "../../../../gui/combobox/compact_combobox/compact_combobox.hpp"
 #include "scale_label_panel.hpp"
 
 namespace zlpanel {

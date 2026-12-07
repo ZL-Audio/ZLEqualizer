@@ -10,7 +10,7 @@
 #pragma once
 
 #include "colour_selector.hpp"
-#include "../slider/slider.hpp"
+#include "../slider/compact_linear_slider/compact_linear_slider.hpp"
 
 namespace zlgui::colour_selector {
     class ColourOpacitySelector final : public juce::Component,

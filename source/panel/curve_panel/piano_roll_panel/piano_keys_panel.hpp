@@ -13,8 +13,6 @@
 
 #include <vector>
 
-#include "../../../gui/gui.hpp"
-
 namespace zlpanel {
     class PianoKeysPanel final : public juce::Component {
     public:

@@ -12,7 +12,6 @@
 #include "../../state/ui_state.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include "../../gui/gui.hpp"
 
 namespace zlpanel {
     class CreditPanel final : public juce::Component {

@@ -12,7 +12,6 @@
 #include "../../../state/ui_state.hpp"
 
 #include "../../../PluginProcessor.hpp"
-#include "../../../gui/gui.hpp"
 #include "piano_keys_panel.hpp"
 #include "piano_band_panel.hpp"
 #include "piano_toggle_panel.hpp"

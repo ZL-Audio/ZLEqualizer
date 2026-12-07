@@ -12,13 +12,13 @@
 #include "../../state/ui_state.hpp"
 
 #include "../../PluginProcessor.hpp"
-#include "../../gui/gui.hpp"
 
 #include "colour_setting_panel.hpp"
 #include "control_setting_panel.hpp"
 #include "other_ui_setting_panel.hpp"
 #include "credit_panel.hpp"
 #include "ui_setting_components.hpp"
+#include "../../gui/button/click_button/click_button.hpp"
 #include "../../gui/label/name_look_and_feel.hpp"
 #include "../../gui/scrolling/scrollable_viewport.hpp"
 #include "../background/panel_background.hpp"

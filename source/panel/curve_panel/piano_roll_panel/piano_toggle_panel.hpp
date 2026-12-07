@@ -12,7 +12,9 @@
 #include "../../../state/ui_state.hpp"
 
 #include "../../../PluginProcessor.hpp"
-#include "../../../gui/gui.hpp"
+#include "../../../gui/attachment/button_attachment.hpp"
+#include "../../../gui/attachment/component_updater.hpp"
+#include "../../../gui/button/click_button/click_button.hpp"
 #include "../../multilingual/tooltip_helper.hpp"
 
 namespace zlpanel {

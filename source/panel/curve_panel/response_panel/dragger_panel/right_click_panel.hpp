@@ -12,7 +12,7 @@
 #include "../../../../state/ui_state.hpp"
 
 #include "../../../../PluginProcessor.hpp"
-#include "../../../../gui/gui.hpp"
+#include "../../../../gui/button/click_text_button/click_text_button.hpp"
 #include "../../../helper/helper.hpp"
 #include "../../../multilingual/tooltip_helper.hpp"
 #include "../../../background/panel_background.hpp"

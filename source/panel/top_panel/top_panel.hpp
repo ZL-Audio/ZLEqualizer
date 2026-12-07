@@ -11,6 +11,11 @@
 
 #include "../../state/ui_state.hpp"
 
+#include "../../gui/attachment/button_attachment.hpp"
+#include "../../gui/attachment/combobox_attachment.hpp"
+#include "../../gui/attachment/component_updater.hpp"
+#include "../../gui/button/click_button/click_button.hpp"
+#include "../../gui/combobox/compact_combobox/compact_combobox.hpp"
 #include "logo_panel.hpp"
 #include "output_label.hpp"
 #include "analyzer_label.hpp"

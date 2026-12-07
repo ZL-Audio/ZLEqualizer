@@ -11,6 +11,11 @@
 
 #include "../../../../state/ui_state.hpp"
 
+#include "../../../../gui/attachment/component_updater.hpp"
+#include "../../../../gui/attachment/slider_attachment.hpp"
+#include "../../../../gui/dragger/dragger_attachment.hpp"
+#include "../../../../gui/dragger/dragger_component.hpp"
+#include "../../../../gui/slider/extra_slider/snapping_slider.hpp"
 #include "mouse_event_panel.hpp"
 #include "../scale_panel/scale_panel.hpp"
 #include "float_pop_panel.hpp"

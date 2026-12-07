@@ -12,7 +12,6 @@
 #include "../../state/ui_state.hpp"
 
 #include "../../PluginProcessor.hpp"
-#include "../../gui/gui.hpp"
 #include "../helper/helper.hpp"
 #include "../multilingual/tooltip_helper.hpp"
 

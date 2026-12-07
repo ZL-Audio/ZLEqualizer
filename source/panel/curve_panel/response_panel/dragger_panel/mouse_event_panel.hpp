@@ -12,7 +12,9 @@
 #include "../../../../state/ui_state.hpp"
 
 #include "../../../../PluginProcessor.hpp"
-#include "../../../../gui/gui.hpp"
+#include "../../../../gui/attachment/component_updater.hpp"
+#include "../../../../gui/attachment/slider_attachment.hpp"
+#include "../../../../gui/slider/extra_slider/snapping_slider.hpp"
 #include "../../../helper/helper.hpp"
 #include "../../../multilingual/tooltip_helper.hpp"
 

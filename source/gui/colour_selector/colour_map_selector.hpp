@@ -11,7 +11,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../interface_definitions.hpp"
-#include "../combobox/combobox.hpp"
+#include "../combobox/compact_combobox/compact_combobox.hpp"
 
 namespace zlgui::colour_selector {
     class ColourMapSelector final : public juce::Component,

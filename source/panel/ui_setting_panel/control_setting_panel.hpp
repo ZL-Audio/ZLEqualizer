@@ -11,7 +11,9 @@
 
 #include "../../state/ui_state.hpp"
 
-#include "../../gui/gui.hpp"
+#include "../../gui/combobox/compact_combobox/compact_combobox.hpp"
+#include "../../gui/label/name_look_and_feel.hpp"
+#include "../../gui/slider/compact_linear_slider/compact_linear_slider.hpp"
 #include "../../PluginProcessor.hpp"
 #include "../helper/panel_constants.hpp"
 

@@ -11,8 +11,6 @@
 
 #include "../../../state/ui_state.hpp"
 
-#include "../../../gui/gui.hpp"
-
 namespace zlpanel {
     class ValueNotePanel final : public juce::Component {
     public:

@@ -9,6 +9,8 @@
 
 #include "side_loudness_display_panel.hpp"
 
+#include "../../gui/slider/compact_linear_slider/compact_linear_slider.hpp"
+
 namespace zlpanel {
     SideLoudnessDisplayPanel::SideLoudnessDisplayPanel(PluginProcessor& p, zlgui::UIState& base) :
         p_ref_(p), base_(base) {

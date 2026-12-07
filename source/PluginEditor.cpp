@@ -10,6 +10,7 @@
 #include "PluginEditor.hpp"
 
 #include "BinaryData.h"
+#include "gui/resize_corner/resize_corner.hpp"
 
 PluginEditor::PluginEditor(PluginProcessor& p) :
     AudioProcessorEditor(&p),

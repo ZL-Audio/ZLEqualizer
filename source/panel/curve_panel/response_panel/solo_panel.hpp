@@ -12,7 +12,6 @@
 #include "../../../state/ui_state.hpp"
 
 #include "../../../PluginProcessor.hpp"
-#include "../../../gui/gui.hpp"
 
 namespace zlpanel {
     class SoloPanel final : public juce::Component,

@@ -12,7 +12,6 @@
 #include "../../../state/ui_state.hpp"
 
 #include "../../../PluginProcessor.hpp"
-#include "../../../gui/gui.hpp"
 #include "../../helper/helper.hpp"
 #include "../../../dsp/analyzer/fft_analyzer/fft_analyzer_receiver.hpp"
 #include "../../../dsp/analyzer/fft_analyzer/spectrum_smoother.hpp"

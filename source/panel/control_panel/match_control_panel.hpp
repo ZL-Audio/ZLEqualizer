@@ -12,7 +12,10 @@
 #include "../../state/ui_state.hpp"
 
 #include "../../PluginProcessor.hpp"
-#include "../../gui/gui.hpp"
+#include "../../gui/button/click_button/click_button.hpp"
+#include "../../gui/combobox/compact_combobox/compact_combobox.hpp"
+#include "../../gui/label/name_look_and_feel.hpp"
+#include "../../gui/slider/compact_linear_slider/compact_linear_slider.hpp"
 #include "../helper/helper.hpp"
 #include "../multilingual/tooltip_helper.hpp"
 
