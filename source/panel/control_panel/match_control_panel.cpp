@@ -134,6 +134,8 @@ namespace zlpanel {
         shift_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(
             -30.0, 30.0, 0.1));
         shift_slider_.getSlider().setDoubleClickReturnValue(true, 0.);
+        shift_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
+        match_fft_panel_.setDiffShift(0.f);
         shift_slider_.getSlider().onValueChange = [this]() {
             match_fft_panel_.setDiffShift(static_cast<float>(shift_slider_.getSlider().getValue()));
         };
@@ -141,6 +143,8 @@ namespace zlpanel {
         scale_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(
             0.0, 1.0, 0.01));
         scale_slider_.getSlider().setDoubleClickReturnValue(true, 1.0);
+        scale_slider_.getSlider().setValue(1.0, juce::dontSendNotification);
+        match_fft_panel_.setDiffScale(1.f);
         scale_slider_.getSlider().onValueChange = [this]() {
             match_fft_panel_.setDiffScale(static_cast<float>(scale_slider_.getSlider().getValue()));
         };
@@ -148,6 +152,8 @@ namespace zlpanel {
         slope_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(
             -4.5, 4.5, 0.1));
         slope_slider_.getSlider().setDoubleClickReturnValue(true, 0.);
+        slope_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
+        match_fft_panel_.setDiffSlope(0.f);
         slope_slider_.getSlider().onValueChange = [this]() {
             match_fft_panel_.setDiffSlope(static_cast<float>(slope_slider_.getSlider().getValue()));
         };
@@ -201,12 +207,6 @@ namespace zlpanel {
         target_mode_ = MatchFFTPanel::SideMode::kBalance;
         target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
         match_fft_panel_.setSideMode(target_mode_);
-        shift_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
-        match_fft_panel_.setDiffShift(0.f);
-        scale_slider_.getSlider().setValue(1.0, juce::dontSendNotification);
-        match_fft_panel_.setDiffScale(1.f);
-        slope_slider_.getSlider().setValue(0.0, juce::dontSendNotification);
-        match_fft_panel_.setDiffSlope(0.f);
         limit_combobox_.getBox().setSelectedItemIndex(1, juce::dontSendNotification);
         match_fft_panel_.setMatchLimit(12.f);
 
@@ -396,6 +396,7 @@ namespace zlpanel {
             slider.setNormalisableRange({0.0, std::max(1.0, max_num_band), 1.0});
             if (max_num_band <= 0.0) {
                 slider.setValue(0.0, juce::dontSendNotification);
+                num_band_slider_.updateDisplayValue();
             }
         } else if (base_.isPanelIdentifier(zlgui::PanelSettingIdx::kSuggestedNumBand, property)) {
             const auto suggested_num_band = std::round(static_cast<double>(

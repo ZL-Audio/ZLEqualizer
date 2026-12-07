@@ -166,7 +166,7 @@ namespace zlpanel {
             zlstate::PWheelComboboxSensitivity::kDefaultV
         };
         for (size_t i = 0; i < sensitivity_sliders_.size(); ++i) {
-            sensitivity_sliders_[i].getSlider().setValue(sensitivity_defaults[i], juce::dontSendNotification);
+            sensitivity_sliders_[i].getSlider().setValue(sensitivity_defaults[i], juce::sendNotificationSync);
         }
         wheel_reverse_box_.getBox().setSelectedItemIndex(zlstate::PWheelShiftReverse::kDefaultI,
                                                          juce::dontSendNotification);

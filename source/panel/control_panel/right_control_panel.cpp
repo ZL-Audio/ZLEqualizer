@@ -270,15 +270,19 @@ namespace zlpanel {
             th_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 th_slider_.getSlider(), p_ref_.parameters_, zlp::PThreshold::kID + band_s, updater_);
             th_slider_.setComponentID(zlp::PThreshold::kID + band_s);
+            th_slider_.visibilityChanged();
             knee_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 knee_slider_.getSlider(), p_ref_.parameters_, zlp::PKneeW::kID + band_s, updater_);
             knee_slider_.setComponentID(zlp::PKneeW::kID + band_s);
+            knee_slider_.visibilityChanged();
             attack_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 attack_slider_.getSlider(), p_ref_.parameters_, zlp::PAttack::kID + band_s, updater_);
             attack_slider_.setComponentID(zlp::PAttack::kID + band_s);
+            attack_slider_.visibilityChanged();
             release_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 release_slider_.getSlider(), p_ref_.parameters_, zlp::PRelease::kID + band_s, updater_);
             release_slider_.setComponentID(zlp::PRelease::kID + band_s);
+            release_slider_.visibilityChanged();
             updateFreqMax(freq_max_);
             q_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 q_slider_.getSlider1(), p_ref_.parameters_, zlp::PSideQ::kID + band_s, updater_);
