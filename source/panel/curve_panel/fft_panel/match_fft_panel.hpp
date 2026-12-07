@@ -163,7 +163,7 @@ namespace zlpanel {
         uint64_t main_signal_samples_{0};
         std::atomic<bool> diff_ready_{false};
 
-        zlchore::thread::Notifier to_reset_analyzer_{};
+        std::atomic<uint32_t> pending_resets_{0};
         bool pending_fifo_discard_{false};
 
         void runAnalyze(const juce::Thread& thread, MeterDisplayPanel* meter_panel);

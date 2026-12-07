@@ -40,6 +40,9 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::paint(juce::Graphics& g) {
+        if (pending_resets_.load(std::memory_order::acquire) > 0) {
+            return;
+        }
         for (size_t i = 0; i < 3; i++) {
             paths_[i].pull();
         }
@@ -56,7 +59,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::run(const juce::Thread& thread, MeterDisplayPanel* meter_panel) {
-        if (to_reset_analyzer_.check()) {
+        if (const auto num_resets = pending_resets_.load(std::memory_order::acquire); num_resets > 0) {
             for (auto& accu : accumulators_) {
                 accu.reset();
             }
@@ -80,6 +83,7 @@ namespace zlpanel {
                 db.store(-1000.f, std::memory_order::relaxed);
             }
             to_update_drawing_.signal();
+            pending_resets_.fetch_sub(num_resets, std::memory_order::release);
         }
         if (const auto fit_id = active_fit_id_.load(std::memory_order::acquire); fit_id == 0) {
             runAnalyze(thread, meter_panel);
@@ -740,7 +744,7 @@ namespace zlpanel {
             db.store(-1000.f, std::memory_order::relaxed);
         }
         to_update_drawing_.signal();
-        to_reset_analyzer_.signal();
+        pending_resets_.fetch_add(1, std::memory_order::release);
     }
 
     void MatchFFTPanel::updateMatchFilters(const std::span<const zldsp::filter::FilterParameters> bands) {
