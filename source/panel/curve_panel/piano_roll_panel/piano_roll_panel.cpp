@@ -29,10 +29,13 @@ namespace zlpanel {
         addChildComponent(bands_panel_);
         toggle_panel_.setAlwaysOnTop(true);
         addAndMakeVisible(toggle_panel_);
+        match_visible_ = static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel)) > .5;
+        base_.getPanelValueTree().addListener(this);
         repaintCallBack();
     }
 
     PianoRollPanel::~PianoRollPanel() {
+        base_.getPanelValueTree().removeListener(this);
         endGesture();
     }
 
@@ -184,12 +187,21 @@ namespace zlpanel {
         }
     }
 
+    void PianoRollPanel::valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier& property) {
+        if (base_.isPanelIdentifier(zlgui::PanelSettingIdx::kMatchPanel, property)) {
+            match_visible_ = static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel)) > .5;
+        }
+    }
+
     void PianoRollPanel::mouseDown(const juce::MouseEvent& event) {
         endGesture();
         if (!piano_roll_visible_ || !event.mods.isLeftButtonDown()) {
             return;
         }
         updateHover(event.position);
+        if (match_visible_) {
+            return;
+        }
         const auto band = bands_panel_.getBandAt(event.position);
         if (band >= bands_.size()) {
             return;
@@ -216,7 +228,7 @@ namespace zlpanel {
         if (drag_band_ >= bands_.size()) {
             return;
         }
-        if (!piano_roll_visible_ || drag_band_ != base_.getSelectedBand()) {
+        if (!piano_roll_visible_ || match_visible_ || drag_band_ != base_.getSelectedBand()) {
             endGesture();
             updateBand();
             return;
@@ -258,8 +270,7 @@ namespace zlpanel {
 
     void PianoRollPanel::mouseDoubleClick(const juce::MouseEvent& event) {
         endGesture();
-        if (!piano_roll_visible_ || !event.mods.isLeftButtonDown()
-            || static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel)) > .5) {
+        if (!piano_roll_visible_ || match_visible_ || !event.mods.isLeftButtonDown()) {
             return;
         }
         const auto note = keys_panel_.getNoteAt(event.position);

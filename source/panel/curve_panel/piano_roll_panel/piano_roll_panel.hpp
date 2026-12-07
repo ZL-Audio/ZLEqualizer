@@ -18,7 +18,8 @@
 #include "piano_toggle_panel.hpp"
 
 namespace zlpanel {
-    class PianoRollPanel final : public juce::Component {
+    class PianoRollPanel final : public juce::Component,
+                                 private juce::ValueTree::Listener {
     public:
         explicit PianoRollPanel(PluginProcessor& p, zlgui::UIState& base,
                                 const multilingual::TooltipHelper& tooltip_helper);
@@ -82,6 +83,7 @@ namespace zlpanel {
         double hovered_frequency_{0.}, display_frequency_{0.};
         float drag_x_{0.f}, pointer_x_{0.f};
         bool piano_roll_visible_{false};
+        bool match_visible_{false};
 
         void updateBands(bool force = false, bool geometry_changed = false);
 
@@ -98,5 +100,7 @@ namespace zlpanel {
         void lookAndFeelChanged() override;
 
         void visibilityChanged() override;
+
+        void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier& property) override;
     };
 }
