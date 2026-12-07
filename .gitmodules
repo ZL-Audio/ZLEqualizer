@@ -8,3 +8,6 @@
 [submodule "zldsp_fft"]
 	path = zldsp_fft
 	url = https://github.com/ZL-Audio/zldsp_fft
+[submodule "gui"]
+	path = source/gui
+	url = https://github.com/ZL-Audio/ZLGUI
