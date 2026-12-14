@@ -14,6 +14,8 @@ BREAKING CHANGES
   - its response changes slightly at low/high end
 - improve `EQ Match` process
   - `EQ Match` becomes much faster; changing filter number now introduces more changes
+  - `EQ Match` now carries settings if the UI is not closed
+  - `EQ Match` now provides a reset button
 - add a new slider style & a new value display style
   - the new styles become default; you can still switch to the old style via UI Setting - `Other`
 
@@ -26,7 +28,6 @@ BREAKING CHANGES
 ### New Features
 
 - add pass scale (`SCALE`) control for `Low Pass` and `High Pass` filters
-- add accessibility support on macOS and Windows
 
 ### Improvements
 
