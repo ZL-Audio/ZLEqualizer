@@ -85,7 +85,10 @@ namespace zlp {
         }
 
         void setFilterStatus(const size_t idx, const FilterStatus filter_status) {
-            filter_status_[idx].store(filter_status, std::memory_order::relaxed);
+            const auto previous = filter_status_[idx].exchange(filter_status, std::memory_order::relaxed);
+            if (previous == kOff && filter_status != kOff) {
+                to_reset_band_[idx].signal();
+            }
             to_update_status_.signal();
             to_update_.signal();
         }
@@ -338,6 +341,7 @@ namespace zlp {
         FilterStructure c_filter_structure_{zlp::FilterStructure::kMinimum};
         // filter status
         std::array<std::atomic<FilterStatus>, kBandNum> filter_status_{};
+        std::array<zlchore::thread::Notifier, kBandNum> to_reset_band_{};
         std::array<FilterStatus, kBandNum> c_filter_status_{};
         std::vector<size_t> not_off_total_{};
         zlchore::thread::Notifier to_update_status_{false};

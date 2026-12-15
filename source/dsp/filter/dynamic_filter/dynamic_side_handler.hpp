@@ -27,6 +27,8 @@ namespace zldsp::filter {
 
         void reset() {
             follower_.reset(static_cast<FloatType>(0));
+            rms_buffer_.clear();
+            square_sum_ = 0.0;
         }
 
         void prepare(const double sample_rate, const double rms_max_length_seconds) {

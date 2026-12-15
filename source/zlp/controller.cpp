@@ -428,7 +428,8 @@ namespace zlp {
         // update not-off filters
         bool to_update_sgc{false};
         for (const size_t& i : not_off_total_) {
-            if (empty_update_flags_[i].check()) {
+            const bool reset = to_reset_band_[i].check();
+            if (empty_update_flags_[i].check() || reset) {
                 const auto filter_type = filter_paras_[i].filter_type;
                 updateFilterParameters(i);
                 if (c_sgc_on_) {
@@ -448,8 +449,9 @@ namespace zlp {
                 }
                 const bool was_scaled = zldsp::filter::isScaledPass(filter_type);
                 const bool is_scaled = zldsp::filter::isScaledPass(filter_paras_[i].filter_type);
+                const bool reset_filter = reset || was_scaled != is_scaled;
                 if (is_scaled) {
-                    if (!was_scaled) {
+                    if (reset_filter) {
                         scaled_pass_filters_[i].setScale<true>(c_scales_[i]);
                         scaled_pass_filters_[i].forceUpdate(filter_paras_[i]);
                         scaled_pass_filters_[i].reset();
@@ -458,21 +460,21 @@ namespace zlp {
                         scaled_pass_filters_[i].updateParas(filter_paras_[i]);
                     }
                 } else if (c_filter_structure_ == kSVF) {
-                    if (was_scaled) {
+                    if (reset_filter) {
                         svf_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
                         svf_filters_[i].reset();
                     } else {
                         svf_filters_[i].getFilter().updateParas(filter_paras_[i]);
                     }
                 } else if (c_filter_structure_ == kParallel) {
-                    if (was_scaled) {
+                    if (reset_filter) {
                         parallel_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
                         parallel_filters_[i].reset();
                     } else {
                         parallel_filters_[i].getFilter().updateParas(filter_paras_[i]);
                     }
                 } else {
-                    if (was_scaled) {
+                    if (reset_filter) {
                         tdf_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
                         tdf_filters_[i].reset();
                     } else {
@@ -480,6 +482,34 @@ namespace zlp {
                     }
                 }
                 res_update_flags_[i] = true;
+            }
+            if (reset) {
+                side_filters_[i].reset();
+                dynamic_side_handlers_[i].reset();
+                if (c_dynamic_th_learn_[i]) {
+                    c_dynamic_th_learn_[i] = false;
+                    dynamic_th_update_[i].signal();
+                }
+                if (c_solo_on_ && c_solo_idx_ == i) {
+                    solo_filter_.reset();
+                }
+            }
+            if (c_dynamic_on_[i] && (side_empty_update_flags_[i].check() || reset)) {
+                auto side_para = side_emptys_[i].getParas();
+                if (zldsp::filter::isPass(side_para.filter_type)) {
+                    side_para.q = std::sqrt(2.0) * .5;
+                }
+                side_filter_paras_[i] = side_para;
+                if (c_solo_on_ && c_solo_side_ && c_solo_idx_ == i) {
+                    updateSoloFilter<false>(side_para);
+                }
+                dynamic_side_handlers_[i].setTargetGain(side_para.gain);
+                side_para.gain = 0.0;
+                if (reset) {
+                    side_filters_[i].forceUpdate(side_para);
+                } else {
+                    side_filters_[i].updateParas(side_para);
+                }
             }
         }
         if (to_update_sgc) {
@@ -494,6 +524,9 @@ namespace zlp {
         }
         for (const size_t& i : not_off_total_) {
             const auto lr = lrms_[i].load(std::memory_order::relaxed);
+            if (c_lrms_[i] != lr) {
+                to_reset_band_[i].signal();
+            }
             c_lrms_[i] = lr;
             not_off_indices_[static_cast<size_t>(lr)].emplace_back(i);
         }
@@ -616,19 +649,6 @@ namespace zlp {
         for (const size_t& i : not_off_total_) {
             if (!dynamic_on_[i]) {
                 continue;
-            }
-            if (side_empty_update_flags_[i].check()) {
-                auto side_para = side_emptys_[i].getParas();
-                if (zldsp::filter::isPass(side_para.filter_type)) {
-                    side_para.q = std::sqrt(2.0) * .5;
-                }
-                side_filter_paras_[i] = side_para;
-                if (c_solo_on_ && c_solo_side_ && c_solo_idx_ == i) {
-                    updateSoloFilter<false>(side_para);
-                }
-                dynamic_side_handlers_[i].setTargetGain(side_para.gain);
-                side_para.gain = 0.0;
-                side_filters_[i].updateParas(side_para);
             }
             if (dynamic_th_update_[i].check()) {
                 if (c_dynamic_th_relative_[i] != dynamic_th_relative_[i].load(std::memory_order::relaxed)) {
