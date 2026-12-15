@@ -257,24 +257,6 @@ namespace zlp {
                     r_imag = next_r_imag;
                 }
 
-                if constexpr (has_l) {
-                    const auto c_l_r = hn::Load(d, correction_real_[1].data() + i);
-                    const auto c_l_i = hn::Load(d, correction_imag_[1].data() + i);
-                    const auto next_l_real = hn::NegMulAdd(l_imag, c_l_i, hn::Mul(l_real, c_l_r));
-                    const auto next_l_imag = hn::MulAdd(l_real, c_l_i, hn::Mul(l_imag, c_l_r));
-                    l_real = next_l_real;
-                    l_imag = next_l_imag;
-                }
-
-                if constexpr (has_r) {
-                    const auto c_r_r = hn::Load(d, correction_real_[2].data() + i);
-                    const auto c_r_i = hn::Load(d, correction_imag_[2].data() + i);
-                    const auto next_r_real = hn::NegMulAdd(r_imag, c_r_i, hn::Mul(r_real, c_r_r));
-                    const auto next_r_imag = hn::MulAdd(r_real, c_r_i, hn::Mul(r_imag, c_r_r));
-                    r_real = next_r_real;
-                    r_imag = next_r_imag;
-                }
-
                 if constexpr (has_m || has_s) {
                     const auto half = hn::Set(d, 0.5f);
 
@@ -307,6 +289,24 @@ namespace zlp {
                     r_imag = hn::Sub(m_imag, s_imag);
                 }
 
+                if constexpr (has_l) {
+                    const auto c_l_r = hn::Load(d, correction_real_[1].data() + i);
+                    const auto c_l_i = hn::Load(d, correction_imag_[1].data() + i);
+                    const auto next_l_real = hn::NegMulAdd(l_imag, c_l_i, hn::Mul(l_real, c_l_r));
+                    const auto next_l_imag = hn::MulAdd(l_real, c_l_i, hn::Mul(l_imag, c_l_r));
+                    l_real = next_l_real;
+                    l_imag = next_l_imag;
+                }
+
+                if constexpr (has_r) {
+                    const auto c_r_r = hn::Load(d, correction_real_[2].data() + i);
+                    const auto c_r_i = hn::Load(d, correction_imag_[2].data() + i);
+                    const auto next_r_real = hn::NegMulAdd(r_imag, c_r_i, hn::Mul(r_real, c_r_r));
+                    const auto next_r_imag = hn::MulAdd(r_real, c_r_i, hn::Mul(r_imag, c_r_r));
+                    r_real = next_r_real;
+                    r_imag = next_r_imag;
+                }
+
                 hn::Store(l_real, d, fft_out_real_[0].data() + i);
                 hn::Store(l_imag, d, fft_out_imag_[0].data() + i);
                 hn::Store(r_real, d, fft_out_real_[1].data() + i);
@@ -328,24 +328,6 @@ namespace zlp {
                     const auto next_r_imag = r_real * c_st_i + r_imag * c_st_r;
                     l_real = next_l_real;
                     l_imag = next_l_imag;
-                    r_real = next_r_real;
-                    r_imag = next_r_imag;
-                }
-
-                if constexpr (has_l) {
-                    const auto c_l_r = correction_real_[1].back();
-                    const auto c_l_i = correction_imag_[1].back();
-                    const auto next_l_real = l_real * c_l_r - l_imag * c_l_i;
-                    const auto next_l_imag = l_real * c_l_i + l_imag * c_l_r;
-                    l_real = next_l_real;
-                    l_imag = next_l_imag;
-                }
-
-                if constexpr (has_r) {
-                    const auto c_r_r = correction_real_[2].back();
-                    const auto c_r_i = correction_imag_[2].back();
-                    const auto next_r_real = r_real * c_r_r - r_imag * c_r_i;
-                    const auto next_r_imag = r_real * c_r_i + r_imag * c_r_r;
                     r_real = next_r_real;
                     r_imag = next_r_imag;
                 }
@@ -378,6 +360,24 @@ namespace zlp {
                     l_imag = m_imag + s_imag;
                     r_real = m_real - s_real;
                     r_imag = m_imag - s_imag;
+                }
+
+                if constexpr (has_l) {
+                    const auto c_l_r = correction_real_[1].back();
+                    const auto c_l_i = correction_imag_[1].back();
+                    const auto next_l_real = l_real * c_l_r - l_imag * c_l_i;
+                    const auto next_l_imag = l_real * c_l_i + l_imag * c_l_r;
+                    l_real = next_l_real;
+                    l_imag = next_l_imag;
+                }
+
+                if constexpr (has_r) {
+                    const auto c_r_r = correction_real_[2].back();
+                    const auto c_r_i = correction_imag_[2].back();
+                    const auto next_r_real = r_real * c_r_r - r_imag * c_r_i;
+                    const auto next_r_imag = r_real * c_r_i + r_imag * c_r_r;
+                    r_real = next_r_real;
+                    r_imag = next_r_imag;
                 }
 
                 fft_out_real_[0].back() = l_real;
