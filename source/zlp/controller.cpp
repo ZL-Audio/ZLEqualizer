@@ -712,8 +712,12 @@ namespace zlp {
         }
         if (to_update_delay_.check()) {
             const auto delay_second = delay_second_.load(std::memory_order::relaxed);
+            const bool was_delay_on = c_delay_on_;
             c_delay_on_ = std::abs(delay_second) > 1e-6;
             delay_.setDelay(c_delay_on_ ? delay_second : 0.);
+            if (c_delay_on_ && !was_delay_on) {
+                delay_.reset();
+            }
             const int new_delay_latency = delay_.getDelayInSamples();
             if (delay_latency_.exchange(new_delay_latency, std::memory_order::acq_rel) != new_delay_latency) {
                 triggerAsyncUpdate();
