@@ -10,6 +10,7 @@
 #pragma once
 
 #include <atomic>
+#include <limits>
 #include "lufs_meter.hpp"
 
 namespace zldsp::loudness {
@@ -39,7 +40,7 @@ namespace zldsp::loudness {
         void reset() {
             pre_loudness_meter_.reset();
             post_loudness_meter_.reset();
-            loudness_diff_.store(FloatType(0), std::memory_order::relaxed);
+            loudness_diff_.store(kNoMeasurement, std::memory_order::relaxed);
             current_count_ = 0.0;
         }
 
@@ -71,7 +72,7 @@ namespace zldsp::loudness {
         /**
          * thread-safe method
          * get the value of post audio loudness - pre audio loudness
-         * @return
+         * @return NaN until both meters have a gated measurement
          */
         FloatType getDiff() const {
             return loudness_diff_.load(std::memory_order::relaxed);
@@ -79,7 +80,8 @@ namespace zldsp::loudness {
 
     private:
         LUFSMeter<FloatType> pre_loudness_meter_, post_loudness_meter_;
-        std::atomic<FloatType> loudness_diff_{FloatType(0)};
+        static constexpr FloatType kNoMeasurement = std::numeric_limits<FloatType>::quiet_NaN();
+        std::atomic<FloatType> loudness_diff_{kNoMeasurement};
         double sample_rate_{48000}, current_count_{0};
     };
 }

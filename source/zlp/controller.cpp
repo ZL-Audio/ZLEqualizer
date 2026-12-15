@@ -692,13 +692,13 @@ namespace zlp {
                 updateSGC();
             }
         }
-        const auto loudness_matcher_on = loudness_matcher_on_.load(std::memory_order_relaxed);
-        if (loudness_matcher_on != c_loudness_matcher_on_) {
-            c_loudness_matcher_on_ = loudness_matcher_on;
-            if (c_loudness_matcher_on_) {
-                loudness_matcher_.reset();
-            }
+        auto match_state = loudness_match_state_.load(std::memory_order_relaxed);
+        if (match_state == LoudnessMatchState::kStarting) {
+            loudness_matcher_.reset();
+            loudness_match_state_.compare_exchange_strong(match_state, LoudnessMatchState::kOn,
+                                                          std::memory_order_release, std::memory_order_relaxed);
         }
+        c_loudness_matcher_on_ = match_state != LoudnessMatchState::kOff;
         const auto agc_on = agc_on_.load(std::memory_order::relaxed);
         if (c_agc_on_ != agc_on) {
             c_agc_on_ = agc_on;

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -94,7 +95,9 @@ namespace zldsp::loudness {
 
         FloatType getIntegratedLoudness() const {
             const auto total_count = vector::sum(histogram_.data(), histogram_.size());
-            if (total_count < FloatType(0.5)) { return FloatType(0); }
+            if (total_count < FloatType(0.5)) {
+                return std::numeric_limits<FloatType>::quiet_NaN();
+            }
             const auto total_sum = vector::sum(histogram_sums_.data(), histogram_sums_.size());
             const auto total_mean_square = total_sum / total_count;
             const auto total_lufs = FloatType(-0.691) + FloatType(10) * std::log10(total_mean_square);

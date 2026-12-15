@@ -281,16 +281,23 @@ namespace zlp {
         }
 
         void setLoudnessMatchON(const bool f) {
-            loudness_matcher_on_.store(f, std::memory_order::relaxed);
+            if (f == getLoudnessMatchON()) {
+                return;
+            }
+            loudness_match_state_.store(f ? LoudnessMatchState::kStarting : LoudnessMatchState::kOff,
+                                        std::memory_order::relaxed);
             to_update_output_.signal();
             to_update_.signal();
         }
 
         bool getLoudnessMatchON() const {
-            return loudness_matcher_on_.load(std::memory_order::relaxed);
+            return loudness_match_state_.load(std::memory_order::relaxed) != LoudnessMatchState::kOff;
         }
 
         double getLUFSMatcherDiff() const {
+            if (loudness_match_state_.load(std::memory_order_acquire) != LoudnessMatchState::kOn) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
             return loudness_matcher_.getDiff();
         }
 
@@ -553,7 +560,8 @@ namespace zlp {
         double pre_square_sum_{1.};
         double c_agc_gain_linear_{1.};
         // loudness matcher
-        std::atomic<bool> loudness_matcher_on_{false};
+        enum class LoudnessMatchState { kOff, kStarting, kOn };
+        std::atomic<LoudnessMatchState> loudness_match_state_{LoudnessMatchState::kOff};
         bool c_loudness_matcher_on_{false};
         zldsp::loudness::LUFSMatcher<double> loudness_matcher_{true};
         // makeup gain

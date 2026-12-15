@@ -157,8 +157,11 @@ namespace zlaccessibility {
             if (loudness_match_button_.getToggleState()) {
                 p_ref_.getController().setLoudnessMatchON(true);
             } else if (p_ref_.getController().getLoudnessMatchON()) {
-                p_ref_.getController().setLoudnessMatchON(false);
                 const auto c_diff = static_cast<float>(p_ref_.getController().getLUFSMatcherDiff());
+                p_ref_.getController().setLoudnessMatchON(false);
+                if (!std::isfinite(c_diff)) {
+                    return;
+                }
                 auto* output_gain_para = p_ref_.parameters_.getParameter(zlp::POutputGain::kID);
                 zlpanel::updateValue(output_gain_para, output_gain_para->convertTo0to1(-c_diff));
                 auto* agc_para = p_ref_.parameters_.getParameter(zlp::PAutoGain::kID);
