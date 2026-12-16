@@ -338,13 +338,10 @@ namespace zlpanel {
         }
         // update xs para
         if (to_update_xs_para_.check()) {
-            const auto fft_max = freq_helper::getFFTMax(sample_rate);
-            auto c_width = width_.load(std::memory_order::relaxed) * kFFTSizeOverWidth;
-            c_width *= static_cast<float>(std::log((sample_rate * .5 - 0.1) * 0.1) / std::log(fft_max * 0.1));
-            const auto temp_scale = static_cast<float>(1.0 / std::log(sample_rate * 0.5 / 10.0)) * c_width;
-            const auto temp_bias = std::log(static_cast<float>(10.0)) * temp_scale;
+            const auto width = width_.load(std::memory_order::relaxed) * kFFTSizeOverWidth;
+            const auto step = width / static_cast<float>(kNumPoints - 1);
             for (size_t i = 0; i < xs_.size(); ++i) {
-                xs_[i] = std::log(freqs_[i]) * temp_scale - temp_bias;
+                xs_[i] = static_cast<float>(i) * step;
             }
         }
         // update ys para
@@ -629,16 +626,12 @@ namespace zlpanel {
         if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
             return;
         }
-        // update drawing y scaling (to index)
+        // update drawing x scaling (to index)
         {
-            const auto sample_rate = p_ref_.getAtomicSampleRate();
-            const auto fft_max = freq_helper::getFFTMax(sample_rate);
-            auto fft_width = getLocalBounds().toFloat().getWidth();
-            fft_width *= kFFTSizeOverWidth;
-            fft_width *= static_cast<float>(std::log((sample_rate * .5 - 0.1) * 0.1) / std::log(fft_max * 0.1));
-            drawing_p_scale_ = static_cast<float>(kNumPoints - 1) / fft_width;
+            const auto width = static_cast<float>(getWidth()) * kFFTSizeOverWidth;
+            drawing_p_scale_ = static_cast<float>(kNumPoints - 1) / width;
         }
-        // update drawing x scaling (to dB)
+        // update drawing y scaling (to dB)
         {
             const auto height = static_cast<float>(getHeight());
             const auto font_size = base_.gui.getFontSize();
