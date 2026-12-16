@@ -117,81 +117,92 @@ namespace zlp {
         }
 
         void setDynamicON(const size_t idx, const bool dynamic_on) {
-            dynamic_on_[idx].store(dynamic_on, std::memory_order::relaxed);
+            dynamic_parameters_[idx].on.store(dynamic_on, std::memory_order::relaxed);
             to_update_dynamic_.signal();
             to_update_.signal();
         }
 
         void setDynamicBypass(const size_t idx, const bool dynamic_bypass) {
-            dynamic_bypass_[idx].store(dynamic_bypass, std::memory_order::relaxed);
+            dynamic_parameters_[idx].bypass.store(dynamic_bypass, std::memory_order::relaxed);
             to_update_.signal();
         }
 
         void setDynamicRelative(const size_t idx, const bool is_relative) {
-            if (dynamic_th_relative_[idx].exchange(is_relative, std::memory_order::relaxed) != is_relative
-                && dynamic_th_learn_[idx].load(std::memory_order::relaxed)) {
+            auto& params = dynamic_parameters_[idx];
+            if (params.relative.exchange(is_relative, std::memory_order::relaxed) != is_relative
+                && params.learn.load(std::memory_order::relaxed)) {
                 learned_thresholds_[idx].store(kUnlearnedThreshold, std::memory_order::relaxed);
+                params.reset_learn.signal();
             }
-            dynamic_th_update_[idx].signal();
+            params.threshold_update.signal();
             to_update_.signal();
         }
 
         void setDynamicSwap(const size_t idx, const bool is_swap) {
-            dynamic_swap_[idx].store(is_swap, std::memory_order::relaxed);
+            dynamic_parameters_[idx].swap.store(is_swap, std::memory_order::relaxed);
             to_update_.signal();
         }
 
         void setDynamicLearn(const size_t idx, const bool is_learn) {
-            if (is_learn) {
+            auto& params = dynamic_parameters_[idx];
+            const auto previous = params.learn.exchange(is_learn, std::memory_order::relaxed);
+            if (is_learn && !previous) {
                 learned_thresholds_[idx].store(kUnlearnedThreshold, std::memory_order::relaxed);
+                params.reset_learn.signal();
             }
-            dynamic_th_learn_[idx].store(is_learn, std::memory_order::relaxed);
-            dynamic_th_update_[idx].signal();
+            params.threshold_update.signal();
             to_update_.signal();
         }
 
         void setDynamicThreshold(const size_t idx, const double threshold) {
-            dynamic_threshold_[idx].store(threshold, std::memory_order::relaxed);
-            dynamic_th_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.threshold.store(threshold, std::memory_order::relaxed);
+            params.threshold_update.signal();
             to_update_.signal();
         }
 
         void setDynamicKnee(const size_t idx, const double knee) {
-            dynamic_knee_[idx].store(knee, std::memory_order::relaxed);
-            dynamic_th_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.knee.store(knee, std::memory_order::relaxed);
+            params.threshold_update.signal();
             to_update_.signal();
         }
 
         void setDynamicAttack(const size_t idx, const double attack) {
-            dynamic_attack_[idx].store(attack, std::memory_order::relaxed);
-            dynamic_ar_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.attack.store(attack, std::memory_order::relaxed);
+            params.ar_update.signal();
             to_update_.signal();
         }
 
         void setDynamicRelease(const size_t idx, const double release) {
-            dynamic_release_[idx].store(release, std::memory_order::relaxed);
-            dynamic_ar_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.release.store(release, std::memory_order::relaxed);
+            params.ar_update.signal();
             to_update_.signal();
         }
 
         void setDynamicSmooth(const size_t idx, const double smooth) {
-            dynamic_smooth_[idx].store(smooth, std::memory_order::relaxed);
-            dynamic_smooth_update_[idx].signal();
-            dynamic_extra_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.smooth.store(smooth, std::memory_order::relaxed);
+            params.smooth_update.signal();
+            params.extra_update.signal();
             to_update_.signal();
         }
 
         void setDynamicRMSLength(const size_t idx, const double rms_length) {
-            dynamic_rms_length_[idx].store(rms_length, std::memory_order::relaxed);
-            dynamic_rms_length_update_[idx].signal();
-            dynamic_extra_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.rms_length.store(rms_length, std::memory_order::relaxed);
+            params.rms_length_update.signal();
+            params.extra_update.signal();
             to_update_.signal();
         }
 
         void setDynamicRMSMix(const size_t idx, const double rms_mix) {
-            dynamic_rms_mix_[idx].store(rms_mix, std::memory_order::relaxed);
-            dynamic_rms_mix_update_[idx].signal();
-            dynamic_extra_update_[idx].signal();
+            auto& params = dynamic_parameters_[idx];
+            params.rms_mix.store(rms_mix, std::memory_order::relaxed);
+            params.rms_mix_update.signal();
+            params.extra_update.signal();
             to_update_.signal();
         }
 
@@ -351,7 +362,8 @@ namespace zlp {
         zlchore::thread::Notifier to_update_lrms_{false};
         bool is_lr_on_{false}, is_ms_on_{false};
         // not off indices for stereo/l/r/m/s
-        std::array<std::vector<size_t>, 5> not_off_indices_{};
+        using ChannelIndices = std::array<std::vector<size_t>, 5>;
+        ChannelIndices not_off_indices_{};
         // empty filters for holding atomic parameters
         std::array<zldsp::filter::Empty, kBandNum> emptys_{};
         std::array<zlchore::thread::Notifier, kBandNum> empty_update_flags_{};
@@ -388,14 +400,29 @@ namespace zlp {
             }(std::make_index_sequence<std::tuple_size_v<decltype(dynamic_side_handlers_)>>());
         // standalone scaled low/high-pass filters shared across all filter structures
         std::array<zldsp::filter::ScaledPass<double>, kBandNum> scaled_pass_filters_{};
-        // shared scratch buffers for parallel wet/dry routing
-        std::array<std::vector<double>, 2> parallel_dry_buffers_{};
-        std::array<double*, 2> parallel_dry_pointers_{};
-        std::array<std::vector<double>, 2> parallel_scratch_buffers_{};
-        std::array<double*, 2> parallel_scratch_pointers_{};
-        // side-buffer
-        std::array<std::vector<double>, 2> side_buffers{};
-        std::vector<double*> side_copy_pointers_{};
+        // shared audio buffers
+        struct StereoBuffer {
+            std::array<double*, 2> channels{};
+
+            StereoBuffer() = default;
+
+            StereoBuffer(const StereoBuffer&) = delete;
+
+            StereoBuffer& operator=(const StereoBuffer&) = delete;
+
+            void prepare(const size_t max_num_samples) {
+                for (size_t chan = 0; chan < channels.size(); ++chan) {
+                    buffers_[chan].resize(max_num_samples);
+                    channels[chan] = buffers_[chan].data();
+                }
+            }
+
+        private:
+            std::array<std::vector<double>, 2> buffers_{};
+        };
+
+        StereoBuffer parallel_dry_{}, parallel_scratch_{};
+        StereoBuffer side_buffer_{}, pre_main_buffer_{}, solo_buffer_{};
         // side-chain filters
         std::array<zldsp::filter::TDF<double, kFilterSize / 2>, kBandNum> side_filters_{};
         // corrections
@@ -403,12 +430,21 @@ namespace zlp {
         bool force_update_correction_{false};
         // update indices
         std::array<bool, kBandNum> res_update_flags_{};
-        // correction on indices for stereo/l/r/m/s (might duplicate)
+        // correction indices for stereo/l/r/m/s
+        struct CorrectionIndices {
+            std::vector<size_t> all{};
+            ChannelIndices by_channel{};
+            size_t mask{};
+
+            CorrectionIndices();
+
+            void rebuild(const ChannelIndices& not_off, const std::array<FilterStatus, kBandNum>& status,
+                         const std::array<bool, kBandNum>& dynamic_on);
+        };
+
         std::atomic<int> correction_latency_{0};
         bool to_update_correction_indices_{false};
-        std::vector<size_t> correction_on_total_{};
-        std::array<std::vector<size_t>, 5> correction_on_indices_{};
-        size_t correction_mask_{0};
+        CorrectionIndices correction_indices_{};
         static constexpr size_t kNumFIRModes = 3;
 
         static constexpr bool isFIRStructure(const FilterStructure structure) noexcept {
@@ -485,51 +521,62 @@ namespace zlp {
         bool in_async_update_{false};
         bool async_update_retriggered_{false};
 
-        // filter dynamic flags
-        std::array<std::atomic<bool>, kBandNum> dynamic_on_{};
-        std::array<std::atomic<bool>, kBandNum> dynamic_bypass_{};
-        std::array<bool, kBandNum> c_dynamic_on_{};
+        // dynamic parameters shared with the audio thread
+        struct DynamicParameters {
+            std::atomic<bool> on{}, bypass{}, swap{};
+            std::atomic<bool> relative{}, learn{};
+            std::atomic<double> threshold{}, knee{};
+            zlchore::thread::Notifier threshold_update{}, reset_learn{};
+            std::atomic<double> attack{}, release{};
+            zlchore::thread::Notifier ar_update{};
+            std::atomic<double> smooth{}, rms_length{}, rms_mix{};
+            zlchore::thread::Notifier smooth_update{}, rms_length_update{}, rms_mix_update{};
+            zlchore::thread::Notifier extra_update{};
+        };
+
+        std::array<DynamicParameters, kBandNum> dynamic_parameters_{};
         zlchore::thread::Notifier to_update_dynamic_{false};
-        // filter dynamic swap flags
-        std::array<std::atomic<bool>, kBandNum> dynamic_swap_{};
-        // dynamic related parameters
-        std::array<zlchore::thread::Notifier, kBandNum> dynamic_th_update_{};
-        std::array<std::atomic<bool>, kBandNum> dynamic_th_relative_{};
+        // audio-thread cached dynamic settings
+        std::array<bool, kBandNum> c_dynamic_on_{};
         std::array<bool, kBandNum> c_dynamic_th_relative_{};
-        std::array<std::atomic<bool>, kBandNum> dynamic_th_learn_{};
         std::array<bool, kBandNum> c_dynamic_th_learn_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_threshold_{};
         std::array<double, kBandNum> c_dynamic_threshold_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_knee_{};
-        std::array<zlchore::thread::Notifier, kBandNum> dynamic_ar_update_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_attack_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_release_{};
-        std::array<zlchore::thread::Notifier, kBandNum> dynamic_extra_update_{};
-        std::array<zlchore::thread::Notifier, kBandNum> dynamic_smooth_update_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_smooth_{};
-        std::array<zlchore::thread::Notifier, kBandNum> dynamic_rms_length_update_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_rms_length_{};
-        std::array<zlchore::thread::Notifier, kBandNum> dynamic_rms_mix_update_{};
-        std::array<std::atomic<double>, kBandNum> dynamic_rms_mix_{};
-        // histogram for dynamic auto-threshold
-        double hist_unit_decay_{1.0}, slow_hist_unit_decay_{1.0};
+        // dynamic auto-threshold
+        static constexpr double kUnlearnedThreshold = std::numeric_limits<double>::quiet_NaN();
+        struct LearnState {
+            static constexpr double kMinKnee = 5.0;
+
+            struct LearnWindow {
+                size_t num_samples{};
+                double side_sum_sqr{}, total_sum_sqr{};
+
+                double getLevel(bool relative) const;
+            };
+
+            LearnWindow window{};
+            double threshold{kUnlearnedThreshold};
+            double knee{kMinKnee};
+            zldsp::histogram::Histogram<double> histogram{-80.0, 0.0, 80};
+            zldsp::histogram::Histogram<double> slow_histogram{-80.0, 0.0, 80};
+
+            void prepare(double decay, double slow_decay);
+
+            void reset();
+        };
+
+        size_t learn_window_samples_{1};
+        std::array<LearnState, kBandNum> learn_states_{};
+        // shared scratch space for histogram percentiles
         std::array<double, 3> hist_percentiles_{0.1, 0.5, 0.9};
         std::array<double, 3> hist_target_temp_{};
         std::array<double, 3> hist_results_{};
-        std::array<zldsp::histogram::Histogram<double>, kBandNum> histograms_
-            = make_array_of<zldsp::histogram::Histogram<double>, kBandNum>(-80.0, 0.0, static_cast<size_t>(80));
-        std::array<zldsp::histogram::Histogram<double>, kBandNum> slow_histograms_
-            = make_array_of<zldsp::histogram::Histogram<double>, kBandNum>(-80.0, 0.0, static_cast<size_t>(80));
-        static constexpr double kUnlearnedThreshold = std::numeric_limits<double>::quiet_NaN();
+        // learned values for the editor
         std::array<std::atomic<double>, kBandNum> learned_thresholds_
             = make_array_of<std::atomic<double>, kBandNum>(kUnlearnedThreshold);
         std::array<std::atomic<double>, kBandNum> learned_knees_{};
         // array to hold dynamic gains
         std::array<std::atomic<double>, kBandNum> current_gains_{};
         std::array<std::atomic<double>, kBandNum> dynamic_side_loudness_display_{};
-
-        std::array<std::vector<double>, 2> pre_main_buffers_{};
-        std::array<double*, 2> pre_main_pointers_{};
 
         std::atomic<bool> editor_on_{false};
         bool c_editor_on_{false};
@@ -539,14 +586,27 @@ namespace zlp {
 
         zldsp::analyzer::AnalyzerSenderBase<double, 3> analyzer_sender_{};
         // solo related
+        struct SoloState {
+            bool on{false}, side{false};
+            size_t idx{};
+
+            void select(const size_t whole_idx) {
+                on = whole_idx != 2 * kBandNum;
+                if (on) {
+                    side = whole_idx >= kBandNum;
+                    idx = side ? whole_idx - kBandNum : whole_idx;
+                }
+            }
+
+            bool matches(const size_t band) const {
+                return on && idx == band;
+            }
+        };
+
         zldsp::filter::TDF<double, kFilterSize / 2> solo_filter_;
-        std::array<std::vector<double>, 2> solo_buffers_{};
-        std::array<double*, 2> solo_pointers_{};
         zlchore::thread::Notifier to_update_solo_{false};
         std::atomic<size_t> solo_whole_idx_{2 * kBandNum};
-        bool c_solo_on_{false};
-        bool c_solo_side_{false};
-        size_t c_solo_idx_{0};
+        SoloState c_solo_{};
         zlchore::thread::Notifier to_reset_solo_gain_{false};
         zlchore::thread::Notifier to_update_solo_gain_{false};
         std::atomic<double> solo_gain_db_{0.};
@@ -612,6 +672,10 @@ namespace zlp {
         void prepareOutput();
 
         void prepareDynamicParameters();
+
+        void resetLearn(size_t i);
+
+        void processLearn(size_t i, std::span<double*> side_pointers, size_t num_samples);
 
         void handleAsyncUpdate() override;
 

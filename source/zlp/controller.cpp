@@ -16,6 +16,16 @@ namespace zlp {
     namespace {
         namespace hn = hwy::HWY_NAMESPACE;
 
+        constexpr double kMinLearnDB = -80.0;
+
+        double getBlockLoudness(const std::span<double*> channels, const size_t num_samples) {
+            double power = 0.0;
+            for (const auto* channel : channels) {
+                power += zldsp::vector::sum_sqr(channel, num_samples) / static_cast<double>(num_samples);
+            }
+            return zldsp::chore::squareGainToDecibels(power);
+        }
+
         template <FilterStereo stereo>
         HWY_INLINE void processOutputMS(double* HWY_RESTRICT left, double* HWY_RESTRICT right,
                                         const size_t num_samples, const double gain) {
@@ -55,10 +65,6 @@ namespace zlp {
         p_ref_(processor) {
         not_off_total_.reserve(kBandNum);
         for (auto& v : not_off_indices_) {
-            v.reserve(kBandNum);
-        }
-        correction_on_total_.reserve(kBandNum);
-        for (auto& v : correction_on_indices_) {
             v.reserve(kBandNum);
         }
         for (auto& f : side_emptys_) {
@@ -173,15 +179,11 @@ namespace zlp {
         c_active_fir_ = nullptr;
         c_res_designers_ = nullptr;
 
-        side_buffers[0].resize(max_num_samples);
-        side_buffers[1].resize(max_num_samples);
-        side_copy_pointers_.reserve(2);
-        for (size_t chan = 0; chan < 2; ++chan) {
-            parallel_dry_buffers_[chan].resize(max_num_samples);
-            parallel_dry_pointers_[chan] = parallel_dry_buffers_[chan].data();
-            parallel_scratch_buffers_[chan].resize(max_num_samples);
-            parallel_scratch_pointers_[chan] = parallel_scratch_buffers_[chan].data();
-        }
+        side_buffer_.prepare(max_num_samples);
+        parallel_dry_.prepare(max_num_samples);
+        parallel_scratch_.prepare(max_num_samples);
+        pre_main_buffer_.prepare(max_num_samples);
+        solo_buffer_.prepare(max_num_samples);
 
         for (size_t i = 0; i < kBandNum; ++i) {
             updateFilterParameters(i);
@@ -206,29 +208,22 @@ namespace zlp {
             side_filters_[i].updateParas(side_filter_paras_[i]);
         }
 
-        hist_unit_decay_ = std::pow(0.9, 1.0 / sample_rate);
-        slow_hist_unit_decay_ = std::pow(0.99, 1.0 / sample_rate);
-
-        for (size_t chan = 0; chan < 2; ++chan) {
-            pre_main_buffers_[chan].resize(max_num_samples);
-            pre_main_pointers_[chan] = pre_main_buffers_[chan].data();
+        learn_window_samples_ = std::max(size_t{1}, static_cast<size_t>(std::round(0.020 * sample_rate)));
+        const auto window_seconds = static_cast<double>(learn_window_samples_) / sample_rate;
+        const auto decay = std::pow(0.9, window_seconds);
+        const auto slow_decay = std::pow(0.99, window_seconds);
+        for (auto& state : learn_states_) {
+            state.prepare(decay, slow_decay);
         }
+
         analyzer_sender_.prepare(sample_rate, max_num_samples, {2, 2, 2}, 0.1);
         analyzer_sender_.setON(0, true);
         analyzer_sender_.setON(1, true);
         analyzer_sender_.setON(2, true);
 
-        for (size_t chan = 0; chan < 2; ++chan) {
-            solo_buffers_[chan].resize(max_num_samples);
-            solo_pointers_[chan] = solo_buffers_[chan].data();
-        }
         solo_filter_.prepare(sample_rate, 2, max_num_samples);
         solo_gain_.prepare(sample_rate, max_num_samples, 0.5);
-        if (c_solo_side_) {
-            updateSoloFilter<true>(side_filter_paras_[c_solo_idx_]);
-        } else {
-            updateSoloFilter<true>(filter_paras_[c_solo_idx_]);
-        }
+        updateSoloFilter<true>(c_solo_.side ? side_filter_paras_[c_solo_.idx] : filter_paras_[c_solo_.idx]);
 
         loudness_matcher_.prepare(sample_rate, 2);
         sgc_gain_.prepare(sample_rate, max_num_samples, 0.5);
@@ -362,10 +357,6 @@ namespace zlp {
                     parallel_filters_[i].reset();
                     scaled_pass_filters_[i].reset();
                 }
-                // update lr/ms on flags as they might be changed by corrections
-                is_lr_on_ = !not_off_indices_[1].empty() || !not_off_indices_[2].empty();
-                is_ms_on_ = !not_off_indices_[3].empty() || !not_off_indices_[4].empty();
-                to_update_correction_indices_ = true;
             }
         }
         if (!c_correction_enabled_ && correction_latency_.exchange(0, std::memory_order::acq_rel) != 0) {
@@ -384,26 +375,14 @@ namespace zlp {
         }
         const auto solo_status_updated = to_update_solo_.check();
         if (solo_status_updated) {
-            // update solo status
-            const auto solo_whole_idx = solo_whole_idx_.load(std::memory_order::relaxed);
-            if (solo_whole_idx == 2 * kBandNum) {
-                c_solo_on_ = false;
-            } else {
-                c_solo_on_ = true;
+            c_solo_.select(solo_whole_idx_.load(std::memory_order::relaxed));
+            if (c_solo_.on) {
                 solo_filter_.reset();
-                if (solo_whole_idx < kBandNum) {
-                    c_solo_idx_ = solo_whole_idx;
-                    c_solo_side_ = false;
-                    updateSoloFilter<true>(filter_paras_[c_solo_idx_]);
-                } else {
-                    c_solo_idx_ = solo_whole_idx - kBandNum;
-                    c_solo_side_ = true;
-                    updateSoloFilter<true>(side_filter_paras_[c_solo_idx_]);
-                }
+                updateSoloFilter<true>(c_solo_.side ? side_filter_paras_[c_solo_.idx] : filter_paras_[c_solo_.idx]);
             }
         }
         const auto solo_gain_reset_requested = to_reset_solo_gain_.check();
-        if (solo_status_updated || (solo_gain_reset_requested && !c_solo_on_)) {
+        if (solo_status_updated || (solo_gain_reset_requested && !c_solo_.on)) {
             solo_gain_.reset();
         }
         if (to_update_solo_gain_.check()) {
@@ -446,7 +425,7 @@ namespace zlp {
                     to_update_sgc = true;
                     sgc_values_[i] = zldsp::filter::getGainCompensation(filter_paras_[i]);
                 }
-                if (c_solo_on_ && !c_solo_side_ && c_solo_idx_ == i) {
+                if (c_solo_.matches(i) && !c_solo_.side) {
                     updateSoloFilter<false>(filter_paras_[i]);
                 }
                 // if the filter type changes, check whether dynamic should be on
@@ -497,17 +476,16 @@ namespace zlp {
                 side_filters_[i].reset();
                 dynamic_side_handlers_[i].reset();
                 if (c_dynamic_th_learn_[i]) {
-                    c_dynamic_th_learn_[i] = false;
-                    dynamic_th_update_[i].signal();
+                    resetLearn(i);
                 }
-                if (c_solo_on_ && c_solo_idx_ == i) {
+                if (c_solo_.matches(i)) {
                     solo_filter_.reset();
                 }
             }
             if (c_dynamic_on_[i] && (side_empty_update_flags_[i].check() || reset)) {
                 updateSideFilterParameters(i);
                 const auto& side_para = side_filter_paras_[i];
-                if (c_solo_on_ && c_solo_side_ && c_solo_idx_ == i) {
+                if (c_solo_.matches(i) && c_solo_.side) {
                     updateSoloFilter<false>(side_para);
                 }
                 if (reset) {
@@ -547,7 +525,8 @@ namespace zlp {
     }
 
     void Controller::prepareOneBandDynamics(const size_t i) {
-        if (dynamic_on_[i].load(std::memory_order::relaxed) && (
+        auto& params = dynamic_parameters_[i];
+        if (params.on.load(std::memory_order::relaxed) && (
             filter_paras_[i].filter_type == zldsp::filter::kPeak ||
             filter_paras_[i].filter_type == zldsp::filter::kLowShelf ||
             filter_paras_[i].filter_type == zldsp::filter::kHighShelf ||
@@ -564,9 +543,9 @@ namespace zlp {
                 to_update_correction_indices_ = true;
 
                 side_empty_update_flags_[i].signal();
-                dynamic_th_update_[i].signal();
-                dynamic_ar_update_[i].signal();
-                dynamic_extra_update_[i].signal();
+                params.threshold_update.signal();
+                params.ar_update.signal();
+                params.extra_update.signal();
             }
         } else {
             // turn dynamic off and reset filter gain
@@ -581,27 +560,34 @@ namespace zlp {
         }
     }
 
-    void Controller::prepareCorrectionIndices() {
-        correction_on_total_.clear();
-        for (size_t lr = 0; lr < 5; ++lr) {
-            correction_on_indices_[lr].clear();
-            for (const size_t& i : not_off_indices_[lr]) {
-                if (c_filter_status_[i] == FilterStatus::kOn && !c_dynamic_on_[i]) {
-                    correction_on_total_.emplace_back(i);
-                    correction_on_indices_[lr].emplace_back(i);
+    Controller::CorrectionIndices::CorrectionIndices() {
+        all.reserve(kBandNum);
+        for (auto& indices : by_channel) {
+            indices.reserve(kBandNum);
+        }
+    }
+
+    void Controller::CorrectionIndices::rebuild(const ChannelIndices& not_off,
+                                                const std::array<FilterStatus, kBandNum>& status,
+                                                const std::array<bool, kBandNum>& dynamic_on) {
+        all.clear();
+        mask = 0;
+        for (size_t lr = 0; lr < by_channel.size(); ++lr) {
+            auto& indices = by_channel[lr];
+            indices.clear();
+            for (const auto i : not_off[lr]) {
+                if (status[i] == FilterStatus::kOn && !dynamic_on[i]) {
+                    all.emplace_back(i);
+                    indices.emplace_back(i);
                 }
             }
+            // pack stereo/l/r/m/s from the highest bit to the lowest
+            mask = (mask << 1) | static_cast<size_t>(!indices.empty());
         }
-        is_lr_on_ = !not_off_indices_[1].empty() || !not_off_indices_[2].empty() || !correction_on_indices_[1].empty()
-            || !correction_on_indices_[2].empty();
-        is_ms_on_ = !not_off_indices_[3].empty() || !not_off_indices_[4].empty() || !correction_on_indices_[3].empty()
-            || !correction_on_indices_[4].empty();
+    }
 
-        correction_mask_ = (!correction_on_indices_[0].empty() ? 16 : 0) |
-                           (!correction_on_indices_[1].empty() ? 8 : 0) |
-                           (!correction_on_indices_[2].empty() ? 4 : 0) |
-                           (!correction_on_indices_[3].empty() ? 2 : 0) |
-                           (!correction_on_indices_[4].empty() ? 1 : 0);
+    void Controller::prepareCorrectionIndices() {
+        correction_indices_.rebuild(not_off_indices_, c_filter_status_, c_dynamic_on_);
 
         // get the latency for the active correction
         const int unit_latency = (c_active_fir_ != nullptr) ? c_active_fir_->fir.getLatency() : 0;
@@ -622,7 +608,7 @@ namespace zlp {
 
         bool needs_update = force_update_correction_;
         force_update_correction_ = false;
-        for (const size_t idx : correction_on_total_) {
+        for (const size_t idx : correction_indices_.all) {
             if (res_update_flags_[idx]) {
                 const auto& para = filter_paras_[idx];
                 if (zldsp::filter::isScaledPass(para.filter_type)) {
@@ -646,57 +632,66 @@ namespace zlp {
             fir_processor.updateCorrection(calculator->getCorrectionsReal(),
                                            calculator->getCorrectionsImag(),
                                            calculator->getBandStride(),
-                                           correction_on_indices_);
+                                           correction_indices_.by_channel);
         }
+    }
+
+    void Controller::LearnState::prepare(const double decay, const double slow_decay) {
+        window = {};
+        histogram.setDecay(decay);
+        slow_histogram.setDecay(slow_decay);
+    }
+
+    void Controller::LearnState::reset() {
+        window = {};
+        threshold = kUnlearnedThreshold;
+        knee = kMinKnee;
+        histogram.reset();
+        slow_histogram.reset();
+    }
+
+    void Controller::resetLearn(const size_t i) {
+        learn_states_[i].reset();
+        learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
     }
 
     void Controller::prepareDynamicParameters() {
         for (const size_t& i : not_off_total_) {
-            if (!dynamic_on_[i]) {
+            auto& params = dynamic_parameters_[i];
+            if (!params.on) {
                 continue;
             }
-            if (dynamic_th_update_[i].check()) {
-                if (c_dynamic_th_relative_[i] != dynamic_th_relative_[i].load(std::memory_order::relaxed)) {
-                    c_dynamic_th_relative_[i] = dynamic_th_relative_[i].load(std::memory_order::relaxed);
-                    if (c_dynamic_th_learn_[i]) {
-                        histograms_[i].reset();
-                        slow_histograms_[i].reset();
-                        learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
-                    }
+            if (params.threshold_update.check()) {
+                if (params.reset_learn.check()) {
+                    resetLearn(i);
                 }
-                if (c_dynamic_th_learn_[i] != dynamic_th_learn_[i].load(std::memory_order::relaxed)) {
-                    c_dynamic_th_learn_[i] = dynamic_th_learn_[i].load(std::memory_order::relaxed);
-                    if (c_dynamic_th_learn_[i]) {
-                        histograms_[i].reset();
-                        slow_histograms_[i].reset();
-                        learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
-                    }
-                }
+                c_dynamic_th_relative_[i] = params.relative.load(std::memory_order::relaxed);
+                c_dynamic_th_learn_[i] = params.learn.load(std::memory_order::relaxed);
+                c_dynamic_threshold_[i] = params.threshold.load(std::memory_order::relaxed);
                 if (c_dynamic_th_learn_[i]) {
-                    c_dynamic_threshold_[i] = dynamic_threshold_[i].load(std::memory_order::relaxed) + 40.0;
+                    c_dynamic_threshold_[i] += 40.0;
                 } else {
-                    c_dynamic_threshold_[i] = dynamic_threshold_[i].load(std::memory_order::relaxed);
                     dynamic_side_handlers_[i].setThreshold<false>(c_dynamic_threshold_[i]);
+                    dynamic_side_handlers_[i].setKnee(params.knee.load(std::memory_order::relaxed));
                 }
-                dynamic_side_handlers_[i].setKnee(dynamic_knee_[i].load(std::memory_order::relaxed));
             }
-            if (dynamic_ar_update_[i].check()) {
+            if (params.ar_update.check()) {
                 auto& follower{dynamic_side_handlers_[i].getFollower()};
-                follower.setAttack<false>(dynamic_attack_[i].load(std::memory_order::relaxed));
-                follower.setRelease<true>(dynamic_release_[i].load(std::memory_order::relaxed));
+                follower.setAttack<false>(params.attack.load(std::memory_order::relaxed));
+                follower.setRelease<true>(params.release.load(std::memory_order::relaxed));
             }
-            if (dynamic_extra_update_[i].check()) {
-                if (dynamic_smooth_update_[i].check()) {
+            if (params.extra_update.check()) {
+                if (params.smooth_update.check()) {
                     auto& follower{dynamic_side_handlers_[i].getFollower()};
-                    follower.setSmooth<true>(dynamic_smooth_[i].load(std::memory_order::relaxed));
+                    follower.setSmooth<true>(params.smooth.load(std::memory_order::relaxed));
                 }
-                if (dynamic_rms_length_update_[i].check()) {
+                if (params.rms_length_update.check()) {
                     auto& handler{dynamic_side_handlers_[i]};
-                    handler.setRMSLength(dynamic_rms_length_[i].load(std::memory_order::relaxed));
+                    handler.setRMSLength(params.rms_length.load(std::memory_order::relaxed));
                 }
-                if (dynamic_rms_mix_update_[i].check()) {
+                if (params.rms_mix_update.check()) {
                     auto& handler{dynamic_side_handlers_[i]};
-                    handler.setRMSMix(dynamic_rms_mix_[i].load(std::memory_order::relaxed));
+                    handler.setRMSMix(params.rms_mix.load(std::memory_order::relaxed));
                 }
             }
         }
@@ -759,60 +754,61 @@ namespace zlp {
         }
         // copy pre buffer for FFT processing
         if (bypass || c_editor_on_ || c_match_bypass_on_) {
-            zldsp::vector::copy(pre_main_pointers_[0], main_pointers[0], num_samples);
-            zldsp::vector::copy(pre_main_pointers_[1], main_pointers[1], num_samples);
+            zldsp::vector::copy(pre_main_buffer_.channels[0], main_pointers[0], num_samples);
+            zldsp::vector::copy(pre_main_buffer_.channels[1], main_pointers[1], num_samples);
         }
         // copy solo buffer
-        if (c_solo_on_) {
-            if (c_solo_side_ || !c_dynamic_on_[c_solo_idx_]) {
-                std::memset(solo_pointers_[0], 0, num_samples * sizeof(double));
-                std::memset(solo_pointers_[1], 0, num_samples * sizeof(double));
+        auto& solo = solo_buffer_.channels;
+        if (c_solo_.on) {
+            if (c_solo_.side || !c_dynamic_on_[c_solo_.idx]) {
+                std::memset(solo[0], 0, num_samples * sizeof(double));
+                std::memset(solo[1], 0, num_samples * sizeof(double));
             }
-            switch (c_lrms_[c_solo_idx_]) {
+            switch (c_lrms_[c_solo_.idx]) {
             case FilterStereo::kStereo: {
-                if (!c_solo_side_) {
-                    zldsp::vector::copy(solo_pointers_[0], main_pointers[0], num_samples);
-                    zldsp::vector::copy(solo_pointers_[1], main_pointers[1], num_samples);
-                    solo_filter_.process(solo_pointers_, num_samples);
+                if (!c_solo_.side) {
+                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
+                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
+                    solo_filter_.process(solo, num_samples);
                 }
                 break;
             }
             case FilterStereo::kLeft: {
-                std::memset(solo_pointers_[1], 0, num_samples * sizeof(double));
-                if (!c_solo_side_) {
-                    zldsp::vector::copy(solo_pointers_[0], main_pointers[0], num_samples);
-                    solo_filter_.process({&solo_pointers_[0], 1}, num_samples);
+                std::memset(solo[1], 0, num_samples * sizeof(double));
+                if (!c_solo_.side) {
+                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
+                    solo_filter_.process({&solo[0], 1}, num_samples);
                 }
                 break;
             }
             case FilterStereo::kRight: {
-                std::memset(solo_pointers_[0], 0, num_samples * sizeof(double));
-                if (!c_solo_side_) {
-                    zldsp::vector::copy(solo_pointers_[1], main_pointers[1], num_samples);
-                    solo_filter_.process({&solo_pointers_[1], 1}, num_samples);
+                std::memset(solo[0], 0, num_samples * sizeof(double));
+                if (!c_solo_.side) {
+                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
+                    solo_filter_.process({&solo[1], 1}, num_samples);
                 }
                 break;
             }
             case FilterStereo::kMid: {
-                if (!c_solo_side_) {
-                    zldsp::vector::copy(solo_pointers_[0], main_pointers[0], num_samples);
-                    zldsp::vector::copy(solo_pointers_[1], main_pointers[1], num_samples);
+                if (!c_solo_.side) {
+                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
+                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
                     zldsp::splitter::InplaceMSSplitter<double>::split(
-                        solo_pointers_[0], solo_pointers_[1], num_samples);
-                    solo_filter_.process({&solo_pointers_[0], 1}, num_samples);
+                        solo[0], solo[1], num_samples);
+                    solo_filter_.process({&solo[0], 1}, num_samples);
                 }
-                std::memset(solo_pointers_[1], 0, num_samples * sizeof(double));
+                std::memset(solo[1], 0, num_samples * sizeof(double));
                 break;
             }
             case FilterStereo::kSide: {
-                if (!c_solo_side_) {
-                    zldsp::vector::copy(solo_pointers_[0], main_pointers[0], num_samples);
-                    zldsp::vector::copy(solo_pointers_[1], main_pointers[1], num_samples);
+                if (!c_solo_.side) {
+                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
+                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
                     zldsp::splitter::InplaceMSSplitter<double>::split(
-                        solo_pointers_[0], solo_pointers_[1], num_samples);
-                    solo_filter_.process({&solo_pointers_[1], 1}, num_samples);
+                        solo[0], solo[1], num_samples);
+                    solo_filter_.process({&solo[1], 1}, num_samples);
                 }
-                std::memset(solo_pointers_[0], 0, num_samples * sizeof(double));
+                std::memset(solo[0], 0, num_samples * sizeof(double));
                 break;
             }
             }
@@ -878,12 +874,12 @@ namespace zlp {
         }
 
         if (bypass || c_match_bypass_on_) {
-            zldsp::vector::copy(main_pointers[0], pre_main_pointers_[0], num_samples);
-            zldsp::vector::copy(main_pointers[1], pre_main_pointers_[1], num_samples);
+            zldsp::vector::copy(main_pointers[0], pre_main_buffer_.channels[0], num_samples);
+            zldsp::vector::copy(main_pointers[1], pre_main_buffer_.channels[1], num_samples);
         }
 
         if (c_editor_on_) {
-            analyzer_sender_.process({pre_main_pointers_, main_pointers, side_pointers}, num_samples);
+            analyzer_sender_.process({pre_main_buffer_.channels, main_pointers, side_pointers}, num_samples);
             if (c_sgc_on_) {
                 displayed_gain_.store(sgc_gain_.getCurrentGainLinear() * output_gain_.getCurrentGainLinear());
             } else {
@@ -891,8 +887,8 @@ namespace zlp {
             }
         }
 
-        if (c_solo_on_) {
-            switch (c_lrms_[c_solo_idx_]) {
+        if (c_solo_.on) {
+            switch (c_lrms_[c_solo_.idx]) {
             case FilterStereo::kStereo:
             case FilterStereo::kLeft:
             case FilterStereo::kRight: {
@@ -901,19 +897,19 @@ namespace zlp {
             case FilterStereo::kMid:
             case FilterStereo::kSide: {
                 zldsp::splitter::InplaceMSSplitter<double>::combine(
-                    solo_pointers_[0], solo_pointers_[1], num_samples);
+                    solo[0], solo[1], num_samples);
                 break;
             }
             }
             if constexpr (!bypass) {
-                solo_gain_.process(solo_pointers_, num_samples);
-                zldsp::vector::copy(main_pointers[0], solo_pointers_[0], num_samples);
-                zldsp::vector::copy(main_pointers[1], solo_pointers_[1], num_samples);
+                solo_gain_.process(solo, num_samples);
+                zldsp::vector::copy(main_pointers[0], solo[0], num_samples);
+                zldsp::vector::copy(main_pointers[1], solo[1], num_samples);
             }
         }
 
         if (c_active_fir_ != nullptr) {
-            processCorrections(c_active_fir_->fir, main_pointers, num_samples, bypass || (c_solo_on_ && !bypass));
+            processCorrections(c_active_fir_->fir, main_pointers, num_samples, bypass || (c_solo_.on && !bypass));
         }
         // phase flip and output stereo process
         if constexpr (!bypass) {
@@ -979,7 +975,7 @@ namespace zlp {
                                     std::array<double*, 2> side_pointers, const size_t num_samples) {
         std::array<double*, 2> dry_pointers = main_pointers;
         if constexpr (should_check_parallel && should_be_parallel) {
-            dry_pointers = parallel_dry_pointers_;
+            dry_pointers = parallel_dry_.channels;
             zldsp::vector::copy(dry_pointers[0], main_pointers[0], num_samples);
             zldsp::vector::copy(dry_pointers[1], main_pointers[1], num_samples);
         }
@@ -1029,8 +1025,9 @@ namespace zlp {
             }
             if (c_filter_status_[i] == kBypass) {
                 if (c_dynamic_on_[i]) {
-                    const auto swap = dynamic_swap_[i].load(std::memory_order::relaxed);
-                    if (dynamic_bypass_[i].load(std::memory_order::relaxed)) {
+                    const auto& params = dynamic_parameters_[i];
+                    const auto swap = params.swap.load(std::memory_order::relaxed);
+                    if (params.bypass.load(std::memory_order::relaxed)) {
                         processOneBandDynamic<true, true, true, kIsParallel>(
                             dynamic_filters, i, dry_pointers, main_pointers,
                             swap ? side_pointers2 : side_pointers1, num_samples);
@@ -1045,8 +1042,9 @@ namespace zlp {
                 }
             } else {
                 if (c_dynamic_on_[i]) {
-                    const auto swap = dynamic_swap_[i].load(std::memory_order::relaxed);
-                    if (dynamic_bypass_[i].load(std::memory_order::relaxed)) {
+                    const auto& params = dynamic_parameters_[i];
+                    const auto swap = params.swap.load(std::memory_order::relaxed);
+                    if (params.bypass.load(std::memory_order::relaxed)) {
                         processOneBandDynamic<false, true, true, kIsParallel>(
                             dynamic_filters, i, dry_pointers, main_pointers,
                             swap ? side_pointers2 : side_pointers1, num_samples);
@@ -1063,107 +1061,134 @@ namespace zlp {
         }
     }
 
+    double Controller::LearnState::LearnWindow::getLevel(const bool relative) const {
+        if (num_samples == 0) {
+            return kUnlearnedThreshold;
+        }
+        const auto count = static_cast<double>(num_samples);
+        const auto side = zldsp::chore::squareGainToDecibels(side_sum_sqr / count);
+        const auto total = relative ? zldsp::chore::squareGainToDecibels(total_sum_sqr / count) : 0.0;
+        // avoid rounding errors at 1 dB bin boundaries and silence gates
+        const auto snap = [](const double db) {
+            const auto edge = std::round(db);
+            return std::abs(db - edge) < 1.0e-9 ? edge : db;
+        };
+        const auto level = snap(side - total);
+        if (!std::isfinite(level) || snap(side) <= -120.0 || snap(total) <= kMinLearnDB || level <= kMinLearnDB) {
+            return kUnlearnedThreshold;
+        }
+        return std::min(level, 0.0);
+    }
+
+    void Controller::processLearn(const size_t i, const std::span<double*> side_pointers, const size_t num_samples) {
+        auto& state = learn_states_[i];
+        auto& window = state.window;
+        const bool relative = c_dynamic_th_relative_[i];
+        double block_sum_sqr = 0.0;
+        bool updated = false;
+        for (size_t start = 0; start < num_samples;) {
+            const auto count = std::min(num_samples - start, learn_window_samples_ - window.num_samples);
+            for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
+                window.side_sum_sqr += zldsp::vector::sum_sqr(side_buffer_.channels[chan] + start, count);
+                if (relative) {
+                    const auto total = zldsp::vector::sum_sqr(side_pointers[chan] + start, count);
+                    window.total_sum_sqr += total;
+                    block_sum_sqr += total;
+                }
+            }
+            start += count;
+            window.num_samples += count;
+            if (window.num_samples == learn_window_samples_) {
+                const auto level = window.getLevel(relative);
+                window = {};
+                if (std::isfinite(level)) {
+                    state.histogram.push(level);
+                    state.slow_histogram.push(level);
+                    updated = true;
+                }
+            }
+        }
+
+        if (updated) {
+            state.slow_histogram.getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
+            learned_knees_[i].store(std::max(0.5 * (hist_results_[2] - hist_results_[0]), 2.0),
+                                    std::memory_order::relaxed);
+            learned_thresholds_[i].store(hist_results_[1], std::memory_order::release);
+
+            state.histogram.getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
+            state.threshold = hist_results_[1];
+            state.knee = std::max(0.5 * (hist_results_[2] - hist_results_[0]), LearnState::kMinKnee);
+        }
+
+        // use the partial window for auto-threshold until the first valid window
+        auto threshold = std::isfinite(state.threshold) ? state.threshold : window.getLevel(relative);
+        if (!std::isfinite(threshold)) {
+            return;
+        }
+        if (relative) {
+            // track the broadband level on every block in relative mode
+            const auto total = zldsp::chore::squareGainToDecibels(block_sum_sqr / static_cast<double>(num_samples));
+            if (!std::isfinite(total) || total <= kMinLearnDB) {
+                return;
+            }
+            threshold += total;
+        }
+        dynamic_side_handlers_[i].setKnee<false>(state.knee);
+        dynamic_side_handlers_[i].setThreshold(threshold + c_dynamic_threshold_[i]);
+    }
+
     template <bool bypass, bool dynamic_on, bool dynamic_bypass, bool is_parallel, typename DynamicFilterArrayType>
     void Controller::processOneBandDynamic(DynamicFilterArrayType& dynamic_filters, const size_t i,
                                            [[maybe_unused]] const std::span<double*> dry_pointers,
                                            const std::span<double*> main_pointers,
                                            const std::span<double*> side_pointers,
                                            const size_t num_samples) {
+        const auto side_copy = std::span{side_buffer_.channels}.first(side_pointers.size());
         if constexpr (dynamic_on) {
             // copy side buffer
-            side_copy_pointers_.clear();
             for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
-                zldsp::vector::copy(side_buffers[chan].data(), side_pointers[chan], num_samples);
-                side_copy_pointers_.emplace_back(side_buffers[chan].data());
-            }
-            // calculate side total loudness if dynamic relative is on
-            double side_total_loudness = 0.0;
-            if (c_dynamic_th_relative_[i]) {
-                for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
-                    const auto side_sum_sqr = zldsp::vector::sum_sqr(side_copy_pointers_[chan], num_samples);
-                    side_total_loudness += side_sum_sqr / static_cast<double>(num_samples);
-                }
-                side_total_loudness = zldsp::chore::squareGainToDecibels(side_total_loudness);
+                zldsp::vector::copy(side_copy[chan], side_pointers[chan], num_samples);
             }
             // process side filter
-            side_filters_[i].process(side_copy_pointers_, num_samples);
+            side_filters_[i].process(side_copy, num_samples);
             // copy side buffer to solo buffer if needed
-            if (c_solo_on_ && c_solo_side_ && c_solo_idx_ == i) {
+            if (c_solo_.matches(i) && c_solo_.side) {
+                auto& solo = solo_buffer_.channels;
                 switch (c_lrms_[i]) {
                 case FilterStereo::kStereo: {
-                    zldsp::vector::copy(solo_pointers_[0], side_copy_pointers_[0], num_samples);
-                    zldsp::vector::copy(solo_pointers_[1], side_copy_pointers_[1], num_samples);
+                    zldsp::vector::copy(solo[0], side_copy[0], num_samples);
+                    zldsp::vector::copy(solo[1], side_copy[1], num_samples);
                     break;
                 }
                 case FilterStereo::kLeft:
                 case FilterStereo::kMid: {
-                    zldsp::vector::copy(solo_pointers_[0], side_copy_pointers_[0], num_samples);
+                    zldsp::vector::copy(solo[0], side_copy[0], num_samples);
                     break;
                 }
                 case FilterStereo::kRight:
                 case FilterStereo::kSide: {
-                    zldsp::vector::copy(solo_pointers_[1], side_copy_pointers_[0], num_samples);
+                    zldsp::vector::copy(solo[1], side_copy[0], num_samples);
                     break;
                 }
                 }
             }
-            // calculate side histogram loudness if dynamic learn is on
             if (c_dynamic_th_learn_[i]) {
-                double side_current_loudness = 0.0;
-                for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
-                    const auto side_sum_sqr = zldsp::vector::sum_sqr(side_copy_pointers_[chan], num_samples);
-                    side_current_loudness += side_sum_sqr / static_cast<double>(num_samples);
-                }
-                side_current_loudness = zldsp::chore::squareGainToDecibels(side_current_loudness);
-                constexpr double kMinLearnDB = -80.0;
-                const auto learn_loudness = side_current_loudness - side_total_loudness;
-                if (std::isfinite(side_current_loudness)
-                    && std::isfinite(side_total_loudness)
-                    && (!c_dynamic_th_relative_[i] || side_total_loudness > kMinLearnDB)
-                    && learn_loudness > kMinLearnDB
-                    && side_current_loudness > -120.0) {
-                    // update histograms
-                    slow_histograms_[i].setDecay(std::pow(slow_hist_unit_decay_, static_cast<double>(num_samples)));
-                    slow_histograms_[i].push(learn_loudness);
-                    slow_histograms_[i].getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
-                    learned_knees_[i].store(std::max(0.5 * (hist_results_[2] - hist_results_[0]), 2.0),
-                                            std::memory_order::relaxed);
-                    learned_thresholds_[i].store(hist_results_[1],
-                                                 std::memory_order::release);
-
-                    histograms_[i].setDecay(std::pow(hist_unit_decay_, static_cast<double>(num_samples)));
-                    histograms_[i].push(learn_loudness);
-                    histograms_[i].getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
-                    dynamic_side_handlers_[i].setKnee<false>(
-                        std::max(0.5 * (hist_results_[2] - hist_results_[0]), 5.0));
-                    if (c_dynamic_th_relative_[i]) {
-                        dynamic_side_handlers_[i].setThreshold(
-                            hist_results_[1] + side_total_loudness + c_dynamic_threshold_[i]);
-                    } else {
-                        dynamic_side_handlers_[i].setThreshold(
-                            hist_results_[1] + c_dynamic_threshold_[i]);
-                    }
-                }
+                processLearn(i, side_pointers, num_samples);
             } else {
                 if (c_editor_on_) {
-                    double side_current_loudness = 0.0;
-                    for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
-                        const auto side_sum_sqr = zldsp::vector::sum_sqr(side_copy_pointers_[chan], num_samples);
-                        side_current_loudness += side_sum_sqr / static_cast<double>(num_samples);
-                    }
-                    side_current_loudness = zldsp::chore::squareGainToDecibels(side_current_loudness);
-                    dynamic_side_loudness_display_[i].store(side_current_loudness, std::memory_order::relaxed);
+                    dynamic_side_loudness_display_[i].store(getBlockLoudness(side_copy, num_samples),
+                                                            std::memory_order::relaxed);
                 }
                 if (c_dynamic_th_relative_[i]) {
                     dynamic_side_handlers_[i].setThreshold(
-                        side_total_loudness + c_dynamic_threshold_[i]);
+                        getBlockLoudness(side_pointers, num_samples) + c_dynamic_threshold_[i]);
                 }
             }
         }
         // process the actual filter
         if constexpr (is_parallel) {
             dynamic_filters[i].template processParallel<bypass, dynamic_on, dynamic_bypass>(
-                dry_pointers, main_pointers, parallel_scratch_pointers_, side_copy_pointers_, num_samples);
+                dry_pointers, main_pointers, parallel_scratch_.channels, side_copy, num_samples);
         } else {
             if constexpr (!dynamic_on) {
                 if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
@@ -1172,7 +1197,7 @@ namespace zlp {
                 }
             }
             dynamic_filters[i].template processDynamic<bypass, dynamic_on, dynamic_bypass>(
-                main_pointers, side_copy_pointers_, num_samples);
+                main_pointers, side_copy, num_samples);
         }
         if constexpr (dynamic_on) {
             if constexpr (dynamic_bypass) {
@@ -1192,7 +1217,7 @@ namespace zlp {
                     p.template process<(Is & 16) != 0, (Is & 8) != 0, (Is & 4) != 0, (Is & 2) != 0, (Is & 1) != 0>(m, n, b);
                 }...
             };
-            table[correction_mask_](processor, main_pointers, num_samples, bypass);
+            table[correction_indices_.mask](processor, main_pointers, num_samples, bypass);
         };
         dispatch(std::make_index_sequence<32>{});
     }
@@ -1226,14 +1251,14 @@ namespace zlp {
         case zldsp::filter::kScaledHighPass:
         case zldsp::filter::kHighPass: {
             paras.q = std::sqrt(2.0) * 0.5;
-            paras.filter_type = c_solo_side_ ? zldsp::filter::kHighPass : zldsp::filter::kLowPass;
+            paras.filter_type = c_solo_.side ? zldsp::filter::kHighPass : zldsp::filter::kLowPass;
             break;
         }
         case zldsp::filter::kHighShelf:
         case zldsp::filter::kScaledLowPass:
         case zldsp::filter::kLowPass: {
             paras.q = std::sqrt(2.0) * 0.5;
-            paras.filter_type = c_solo_side_ ? zldsp::filter::kLowPass : zldsp::filter::kHighPass;
+            paras.filter_type = c_solo_.side ? zldsp::filter::kLowPass : zldsp::filter::kHighPass;
             break;
         }
         }
