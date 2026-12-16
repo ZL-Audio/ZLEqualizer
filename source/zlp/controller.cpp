@@ -477,12 +477,7 @@ namespace zlp {
                 res_update_flags_[i] = true;
             }
             if (reset) {
-                side_filters_[i].reset();
-                dynamic_side_handlers_[i].reset();
-                relative_powers_[i] = 0.0;
-                if (c_dynamic_th_learn_[i]) {
-                    resetLearn(i);
-                }
+                resetDetector(i);
                 if (c_solo_.matches(i)) {
                     solo_filter_.reset();
                 }
@@ -545,6 +540,7 @@ namespace zlp {
                 parallel_filters_[i].resetDynamic();
                 tdf_filters_[i].resetDynamic();
                 side_filters_[i].reset();
+                dynamic_side_handlers_[i].reset();
                 relative_powers_[i] = 0.0;
                 to_update_correction_indices_ = true;
 
@@ -656,6 +652,15 @@ namespace zlp {
         slow_histogram.reset();
     }
 
+    void Controller::resetDetector(const size_t i) {
+        side_filters_[i].reset();
+        dynamic_side_handlers_[i].reset();
+        relative_powers_[i] = 0.0;
+        if (c_dynamic_th_learn_[i]) {
+            resetLearn(i);
+        }
+    }
+
     void Controller::resetLearn(const size_t i) {
         learn_states_[i].reset();
         learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
@@ -670,7 +675,7 @@ namespace zlp {
             const bool swap = c_lrms_[i] != FilterStereo::kStereo && params.swap.load(std::memory_order::relaxed);
             if (c_dynamic_swap_[i] != swap) {
                 c_dynamic_swap_[i] = swap;
-                relative_powers_[i] = 0.0;
+                resetDetector(i);
             }
             if (params.threshold_update.check()) {
                 if (params.reset_learn.check()) {

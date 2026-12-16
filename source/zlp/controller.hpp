@@ -678,6 +678,8 @@ namespace zlp {
 
         double updateRelativeLevel(size_t i, double block_power, size_t num_samples);
 
+        void resetDetector(size_t i);
+
         void resetLearn(size_t i);
 
         void processLearn(size_t i, std::span<double*> side_pointers, size_t num_samples);
