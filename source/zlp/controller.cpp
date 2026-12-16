@@ -1179,7 +1179,7 @@ namespace zlp {
                 }
                 if (c_dynamic_th_relative_[i]) {
                     dynamic_side_handlers_[i].setThreshold(
-                        getBlockLoudness(side_pointers, num_samples) + c_dynamic_threshold_[i]);
+                        std::max(getBlockLoudness(side_pointers, num_samples), -120.0) + c_dynamic_threshold_[i]);
                 }
             }
         }
