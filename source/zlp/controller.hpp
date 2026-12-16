@@ -538,9 +538,12 @@ namespace zlp {
         zlchore::thread::Notifier to_update_dynamic_{false};
         // audio-thread cached dynamic settings
         std::array<bool, kBandNum> c_dynamic_on_{};
+        std::array<bool, kBandNum> c_dynamic_swap_{};
         std::array<bool, kBandNum> c_dynamic_th_relative_{};
         std::array<bool, kBandNum> c_dynamic_th_learn_{};
         std::array<double, kBandNum> c_dynamic_threshold_{};
+        // broadband reference for manual and auto relative thresholds
+        std::array<double, kBandNum> relative_powers_{};
         // dynamic auto-threshold
         static constexpr double kUnlearnedThreshold = std::numeric_limits<double>::quiet_NaN();
         struct LearnState {
@@ -672,6 +675,8 @@ namespace zlp {
         void prepareOutput();
 
         void prepareDynamicParameters();
+
+        double updateRelativeLevel(size_t i, double block_power, size_t num_samples);
 
         void resetLearn(size_t i);
 

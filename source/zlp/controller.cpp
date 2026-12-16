@@ -17,13 +17,15 @@ namespace zlp {
         namespace hn = hwy::HWY_NAMESPACE;
 
         constexpr double kMinLearnDB = -80.0;
+        const double kMinLearnPower = std::pow(10.0, kMinLearnDB * 0.1);
+        constexpr double kMinRelativePower = 1e-12; // -120 dB
 
-        double getBlockLoudness(const std::span<double*> channels, const size_t num_samples) {
+        double getBlockPower(const std::span<double*> channels, const size_t num_samples) {
             double power = 0.0;
             for (const auto* channel : channels) {
                 power += zldsp::vector::sum_sqr(channel, num_samples) / static_cast<double>(num_samples);
             }
-            return zldsp::chore::squareGainToDecibels(power);
+            return power;
         }
 
         template <FilterStereo stereo>
@@ -208,6 +210,7 @@ namespace zlp {
             side_filters_[i].updateParas(side_filter_paras_[i]);
         }
 
+        relative_powers_.fill(0.0);
         learn_window_samples_ = std::max(size_t{1}, static_cast<size_t>(std::round(0.020 * sample_rate)));
         const auto window_seconds = static_cast<double>(learn_window_samples_) / sample_rate;
         const auto decay = std::pow(0.9, window_seconds);
@@ -476,6 +479,7 @@ namespace zlp {
             if (reset) {
                 side_filters_[i].reset();
                 dynamic_side_handlers_[i].reset();
+                relative_powers_[i] = 0.0;
                 if (c_dynamic_th_learn_[i]) {
                     resetLearn(i);
                 }
@@ -541,6 +545,7 @@ namespace zlp {
                 parallel_filters_[i].resetDynamic();
                 tdf_filters_[i].resetDynamic();
                 side_filters_[i].reset();
+                relative_powers_[i] = 0.0;
                 to_update_correction_indices_ = true;
 
                 side_empty_update_flags_[i].signal();
@@ -662,11 +667,19 @@ namespace zlp {
             if (!params.on) {
                 continue;
             }
+            const bool swap = c_lrms_[i] != FilterStereo::kStereo && params.swap.load(std::memory_order::relaxed);
+            if (c_dynamic_swap_[i] != swap) {
+                c_dynamic_swap_[i] = swap;
+                relative_powers_[i] = 0.0;
+            }
             if (params.threshold_update.check()) {
                 if (params.reset_learn.check()) {
                     resetLearn(i);
                 }
                 c_dynamic_th_relative_[i] = params.relative.load(std::memory_order::relaxed);
+                if (!c_dynamic_th_relative_[i]) {
+                    relative_powers_[i] = 0.0;
+                }
                 c_dynamic_th_learn_[i] = params.learn.load(std::memory_order::relaxed);
                 c_dynamic_threshold_[i] = params.threshold.load(std::memory_order::relaxed);
                 if (c_dynamic_th_learn_[i]) {
@@ -1024,7 +1037,7 @@ namespace zlp {
             if (c_filter_status_[i] == kBypass) {
                 if (c_dynamic_on_[i]) {
                     const auto& params = dynamic_parameters_[i];
-                    const auto swap = params.swap.load(std::memory_order::relaxed);
+                    const auto swap = c_dynamic_swap_[i];
                     if (params.bypass.load(std::memory_order::relaxed)) {
                         processOneBandDynamic<true, true, true, kIsParallel>(
                             dynamic_filters, i, dry_pointers, main_pointers,
@@ -1041,7 +1054,7 @@ namespace zlp {
             } else {
                 if (c_dynamic_on_[i]) {
                     const auto& params = dynamic_parameters_[i];
-                    const auto swap = params.swap.load(std::memory_order::relaxed);
+                    const auto swap = c_dynamic_swap_[i];
                     if (params.bypass.load(std::memory_order::relaxed)) {
                         processOneBandDynamic<false, true, true, kIsParallel>(
                             dynamic_filters, i, dry_pointers, main_pointers,
@@ -1057,6 +1070,19 @@ namespace zlp {
                 }
             }
         }
+    }
+
+    double Controller::updateRelativeLevel(const size_t i, const double block_power, const size_t num_samples) {
+        constexpr double kTimeSeconds = 0.1;
+        const auto input = std::isfinite(block_power) ? block_power : 0.0;
+        auto& power = relative_powers_[i];
+        // start from the first valid block after reset or silence
+        const auto floor = c_dynamic_th_learn_[i] ? kMinLearnPower : kMinRelativePower;
+        const auto previous = power > floor ? power : input;
+        const auto decay = std::exp(-static_cast<double>(num_samples) / (kTimeSeconds * sample_rate_));
+        power = previous * decay + input * (1.0 - decay);
+        // use the midpoint for this block and keep the end power for the next one
+        return zldsp::chore::squareGainToDecibels(std::max(0.5 * (previous + power), kMinRelativePower));
     }
 
     double Controller::LearnState::LearnWindow::getLevel(const bool relative) const {
@@ -1120,16 +1146,16 @@ namespace zlp {
 
         // use the partial window for auto-threshold until the first valid window
         auto threshold = std::isfinite(state.threshold) ? state.threshold : window.getLevel(relative);
-        if (!std::isfinite(threshold)) {
-            return;
-        }
         if (relative) {
-            // track the broadband level on every block in relative mode
-            const auto total = zldsp::chore::squareGainToDecibels(block_sum_sqr / static_cast<double>(num_samples));
-            if (!std::isfinite(total) || total <= kMinLearnDB) {
+            const auto power = block_sum_sqr / static_cast<double>(num_samples);
+            const auto total = updateRelativeLevel(i, power, num_samples);
+            if (!std::isfinite(power) || power <= kMinLearnPower) {
                 return;
             }
             threshold += total;
+        }
+        if (!std::isfinite(threshold)) {
+            return;
         }
         dynamic_side_handlers_[i].setKnee<false>(state.knee);
         dynamic_side_handlers_[i].setThreshold(threshold + c_dynamic_threshold_[i]);
@@ -1174,12 +1200,12 @@ namespace zlp {
                 processLearn(i, side_pointers, num_samples);
             } else {
                 if (c_editor_on_) {
-                    dynamic_side_loudness_display_[i].store(getBlockLoudness(side_copy, num_samples),
-                                                            std::memory_order::relaxed);
+                    const auto level = zldsp::chore::squareGainToDecibels(getBlockPower(side_copy, num_samples));
+                    dynamic_side_loudness_display_[i].store(level, std::memory_order::relaxed);
                 }
                 if (c_dynamic_th_relative_[i]) {
-                    dynamic_side_handlers_[i].setThreshold(
-                        std::max(getBlockLoudness(side_pointers, num_samples), -120.0) + c_dynamic_threshold_[i]);
+                    const auto total = updateRelativeLevel(i, getBlockPower(side_pointers, num_samples), num_samples);
+                    dynamic_side_handlers_[i].setThreshold(total + c_dynamic_threshold_[i]);
                 }
             }
         }
