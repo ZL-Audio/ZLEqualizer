@@ -112,36 +112,34 @@ namespace zlpanel {
         const auto max_db = base_.getCurveDBScale(static_cast<size_t>(std::round(
             getValue(p_ref_.parameters_NA_, zlstate::PEQMaxDB::kID))));
 
-        std::array<float, kInitIDs.size()> init_values{};
-        init_values[0] = 2.f;
-        init_values[5] = 0.f;
-        if (previous_band_ < zlp::kBandNum) {
-            init_values[2] = getValue(p_ref_.parameters_, zlp::PLRMode::kID + std::to_string(previous_band_));
-        } else {
-            init_values[2] = 0.f;
-        }
-
+        const auto lr_mode = previous_band_ < zlp::kBandNum
+            ? getValue(p_ref_.parameters_, zlp::PLRMode::kID + std::to_string(previous_band_))
+            : 0.f;
         const auto filter_type = event.position.y > height - padding
             ? zldsp::filter::FilterType::kNotch
             : band_helper::getInitialFilterType(freq, y_portion);
-        init_values[1] = static_cast<float>(filter_type);
+        float gain{0.f};
         if (filter_type == zldsp::filter::FilterType::kLowShelf
             || filter_type == zldsp::filter::FilterType::kHighShelf) {
-            init_values[5] = std::clamp(y_portion * 2.f, -1.f, 1.f) * max_db;
+            gain = std::clamp(y_portion * 2.f, -1.f, 1.f) * max_db;
         } else if (filter_type == zldsp::filter::FilterType::kPeak) {
-            init_values[5] = std::clamp(y_portion, -1.f, 1.f) * max_db;
+            gain = std::clamp(y_portion, -1.f, 1.f) * max_db;
         }
 
-        init_values[3] = 1.f;
-        init_values[4] = freq;
-        init_values[6] = 0.707f;
-        init_values[7] = event.mods.isCommandDown() ? 1.f : 0.f;
-
-        for (size_t i = 0; i < kInitIDs.size(); ++i) {
-            auto* para = p_ref_.parameters_.getParameter(kInitIDs[i] + std::to_string(band_idx));
-            updateValue(para, para->convertTo0to1(init_values[i]));
+        const auto dynamic_on = event.mods.isCommandDown();
+        const std::array ids{zlp::PFilterType::kID, zlp::PLRMode::kID, zlp::POrder::kID,
+                             zlp::PFreq::kID, zlp::PGain::kID, zlp::PQ::kID, zlp::PDynamicON::kID};
+        const std::array values{static_cast<float>(filter_type), lr_mode, 1.f,
+                                freq, gain, .707f, dynamic_on ? 1.f : 0.f};
+        const auto suffix = std::to_string(band_idx);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            auto* para = p_ref_.parameters_.getParameter(ids[i] + suffix);
+            updateValue(para, para->convertTo0to1(values[i]));
         }
-        band_helper::turnOnOffDynamic(p_ref_, band_idx, init_values[7] > .5f, max_db);
+        band_helper::turnOnOffDynamic(p_ref_, band_idx, dynamic_on, max_db);
+        // enable the recycled slot only after its parameters are ready
+        auto* status = p_ref_.parameters_.getParameter(zlp::PFilterStatus::kID + suffix);
+        updateValue(status, status->convertTo0to1(static_cast<float>(zlp::FilterStatus::kOn)));
         base_.setSelectedBand(band_idx);
     }
 

@@ -55,13 +55,6 @@ namespace zlpanel {
     private:
         static constexpr int kFFTFreezeIdleUpdates{20};
 
-        static constexpr std::array kInitIDs{
-            zlp::PFilterStatus::kID, zlp::PFilterType::kID, zlp::PLRMode::kID,
-            zlp::POrder::kID,
-            zlp::PFreq::kID, zlp::PGain::kID, zlp::PQ::kID,
-            zlp::PDynamicON::kID
-        };
-
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
         zlgui::attachment::ComponentUpdater updater_{};
