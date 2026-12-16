@@ -226,6 +226,13 @@ namespace zlpanel {
     }
 
     void ResponsePanel::repaintCallBackSlow() {
+        const auto solo = base_.getSoloWholeIdx();
+        if (solo >= zlp::kBandNum && solo < 2 * zlp::kBandNum) {
+            const auto band = solo - zlp::kBandNum;
+            if (filter_status_[band].load(std::memory_order::relaxed) == zlp::kOff || !isDynamicActive(band)) {
+                base_.setSoloWholeIdx(2 * zlp::kBandNum);
+            }
+        }
         dragger_panel_.repaintCallBackSlow();
     }
 
@@ -378,6 +385,11 @@ namespace zlpanel {
         }
     }
 
+    bool ResponsePanel::isDynamicActive(const size_t band) const {
+        return dynamic_ons_[band].load(std::memory_order::relaxed)
+            && band_helper::isGainFilterType(empty_[band].getFilterType());
+    }
+
     void ResponsePanel::updateCurveParas(const bool update_dynamic_ons) {
         // update filter status
         if (to_update_filter_status_.check()) {
@@ -394,8 +406,7 @@ namespace zlpanel {
         // update dynamic ons
         if (update_dynamic_ons) {
             for (size_t band = 0; band < zlp::kBandNum; ++band) {
-                const auto dynamic_on = dynamic_ons_[band].load(std::memory_order::relaxed)
-                    && band_helper::isGainFilterType(empty_[band].getFilterType());
+                const auto dynamic_on = isDynamicActive(band);
                 if (c_dynamic_ons_[band] != dynamic_on) {
                     c_dynamic_ons_[band] = dynamic_on;
                     to_update_target_y_flags_[band] = dynamic_on;

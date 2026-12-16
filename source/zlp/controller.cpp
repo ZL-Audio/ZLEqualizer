@@ -763,9 +763,12 @@ namespace zlp {
             zldsp::vector::copy(pre_main_buffer_.channels[0], main_pointers[0], num_samples);
             zldsp::vector::copy(pre_main_buffer_.channels[1], main_pointers[1], num_samples);
         }
+        // side solo needs an active detector even before the editor refreshes
+        const auto solo_on = c_solo_.on && (!c_solo_.side ||
+            (c_dynamic_on_[c_solo_.idx] && c_filter_status_[c_solo_.idx] != kOff));
         // copy solo buffer
         auto& solo = solo_buffer_.channels;
-        if (c_solo_.on) {
+        if (solo_on) {
             if (c_solo_.side || !c_dynamic_on_[c_solo_.idx]) {
                 std::memset(solo[0], 0, num_samples * sizeof(double));
                 std::memset(solo[1], 0, num_samples * sizeof(double));
@@ -893,7 +896,7 @@ namespace zlp {
             }
         }
 
-        if (c_solo_.on) {
+        if (solo_on) {
             switch (c_lrms_[c_solo_.idx]) {
             case FilterStereo::kStereo:
             case FilterStereo::kLeft:
@@ -916,7 +919,7 @@ namespace zlp {
 
         if (c_active_fir_ != nullptr) {
             processCorrections(c_active_fir_->fir, main_pointers, num_samples,
-                               bypass || c_match_bypass_on_ || c_solo_.on);
+                               bypass || c_match_bypass_on_ || solo_on);
         }
         // phase flip and output stereo process
         if constexpr (!bypass) {

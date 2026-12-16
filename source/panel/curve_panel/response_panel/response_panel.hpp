@@ -138,6 +138,8 @@ namespace zlpanel {
 
         void parameterChanged(const juce::String& parameter_ID, float value) override;
 
+        bool isDynamicActive(size_t band) const;
+
         void updateCurveParas(bool update_dynamic_ons);
 
         bool updateCurveMags();

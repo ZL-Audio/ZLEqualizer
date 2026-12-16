@@ -138,13 +138,7 @@ namespace zlaccessibility {
             if (syncing_) {
                 return;
             }
-            const auto ftype = type_box_.getSelectedItemIndex();
-            if (zlpanel::band_helper::isSlope6Disabled(ftype) && slope_box_.getSelectedId() == 1) {
-                slope_box_.setSelectedId(2, juce::sendNotificationSync);
-            }
-            if (!zlpanel::band_helper::isGainFilterType(ftype) && dynamic_button_.getToggleState()) {
-                dynamic_button_.setToggleState(false, juce::sendNotificationSync);
-            }
+            zlpanel::band_helper::handleFilterTypeChange(p_ref_, base_, band_index_, type_box_.getSelectedItemIndex());
             syncEnableStates();
         };
         setupComboBox(slope_box_, "Filter Slope", zlp::POrder::kChoices, *this);
@@ -180,8 +174,8 @@ namespace zlaccessibility {
             }
             zlpanel::band_helper::turnOnOffDynamic(p_ref_, band_index_, dynamic_button_.getToggleState(),
                                                    getCurrentMaxDB());
-            if (!dynamic_button_.getToggleState() && base_.getSoloWholeIdx() < 2 * zlp::kBandNum) {
-                base_.setSoloWholeIdx(2 * zlp::kBandNum);
+            if (!dynamic_button_.getToggleState()) {
+                zlpanel::band_helper::clearSideSolo(base_, band_index_);
             }
             syncEnableStates();
         };

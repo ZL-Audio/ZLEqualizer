@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "../../PluginProcessor.hpp"
+#include "../../state/ui_state.hpp"
 #include "juce_parameter_value.hpp"
 
 namespace zlpanel::band_helper {
@@ -200,6 +201,12 @@ namespace zlpanel::band_helper {
         }
     }
 
+    inline void clearSideSolo(zlgui::UIState& base, const size_t band) {
+        if (base.getSoloWholeIdx() == zlp::kBandNum + band) {
+            base.setSoloWholeIdx(2 * zlp::kBandNum);
+        }
+    }
+
     inline void turnOnOffDynamic(PluginProcessor& p, const size_t c_band, const bool dynamic_on,
                                  const float eq_max_db) {
         const auto band_s = std::to_string(c_band);
@@ -226,6 +233,21 @@ namespace zlpanel::band_helper {
                                    zlp::PDynamicRMSLength::kID, zlp::PDynamicRMSMix::kID, zlp::PDynamicSmooth::kID}) {
                 auto* para = p.parameters_.getParameter(ID + band_s);
                 updateValue(para, para->getDefaultValue());
+            }
+        }
+    }
+
+    inline void handleFilterTypeChange(PluginProcessor& p, zlgui::UIState& base, const size_t band, const int ftype) {
+        const auto band_s = std::to_string(band);
+        if (isSlope6Disabled(ftype) && getValue(p.parameters_, zlp::POrder::kID + band_s) < .5f) {
+            updateValue(p.parameters_.getParameter(zlp::POrder::kID + band_s), zlp::POrder::convertTo01(1));
+        }
+        if (!isGainFilterType(ftype)) {
+            clearSideSolo(base, band);
+            auto* dynamic_on = p.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
+            if (dynamic_on->getValue() > .5f) {
+                updateValue(dynamic_on, 0.f);
+                turnOnOffDynamic(p, band, false, 0.f);
             }
         }
     }

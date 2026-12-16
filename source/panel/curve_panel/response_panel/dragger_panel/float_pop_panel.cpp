@@ -198,10 +198,14 @@ namespace zlpanel {
     }
 
     void FloatPopPanel::updateBand() {
-        if (base_.getSelectedBand() < zlp::kBandNum) {
-            const auto band_s = std::to_string(base_.getSelectedBand());
+        if (const auto band = base_.getSelectedBand(); band < zlp::kBandNum) {
+            const auto band_s = std::to_string(band);
             ftype_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
-                ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_);
+                ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_,
+                juce::dontSendNotification);
+            ftype_box_.getBox().onChange = [this, band]() {
+                band_helper::handleFilterTypeChange(p_ref_, base_, band, ftype_box_.getBox().getSelectedItemIndex());
+            };
             lr_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 lr_box_.getBox(), p_ref_.parameters_, zlp::PLRMode::kID + band_s, updater_);
             freq_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
@@ -213,6 +217,7 @@ namespace zlpanel {
             repaintCallBackSlow();
         } else {
             ftype_attachment_.reset();
+            ftype_box_.getBox().onChange = nullptr;
             lr_attachment_.reset();
             freq_attachment_.reset();
             freq_slider_.setComponentID("");

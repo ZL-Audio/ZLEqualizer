@@ -134,15 +134,6 @@ namespace zlpanel {
             box->getLAF().setOption(popup_option);
             addAndMakeVisible(box);
         }
-        ftype_box_.getBox().onChange = [this]() {
-            const auto ftype = ftype_box_.getBox().getSelectedItemIndex();
-            if (band_helper::isSlope6Disabled(ftype) && slope_box_.getBox().getSelectedId() == 1) {
-                slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
-            }
-            if (!band_helper::isGainFilterType(ftype) && dynamic_button_.getToggleState()) {
-                dynamic_button_.getButton().setToggleState(false, juce::sendNotificationSync);
-            }
-        };
 
         dynamic_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(dynamic_button_);
@@ -152,9 +143,9 @@ namespace zlpanel {
                     zlstate::PEQMaxDB::kID)->load(std::memory_order::relaxed));
                 band_helper::turnOnOffDynamic(p_ref_, c_band, dynamic_button_.getToggleState(),
                                               base_.getCurveDBScale(static_cast<size_t>(max_idx)));
-            }
-            if (!dynamic_button_.getToggleState() && base_.getSoloWholeIdx() < 2 * zlp::kBandNum) {
-                base_.setSoloWholeIdx(2 * zlp::kBandNum);
+                if (!dynamic_button_.getToggleState()) {
+                    band_helper::clearSideSolo(base_, c_band);
+                }
             }
         };
 
@@ -307,8 +298,8 @@ namespace zlpanel {
     }
 
     void LeftControlPanel::updateBand() {
-        if (base_.getSelectedBand() < zlp::kBandNum) {
-            const auto band_s = std::to_string(base_.getSelectedBand());
+        if (const auto band = base_.getSelectedBand(); band < zlp::kBandNum) {
+            const auto band_s = std::to_string(band);
             updateFreqMax(freq_max_);
             gain_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 gain_slider_.getSlider1(), p_ref_.parameters_, zlp::PGain::kID + band_s, updater_);
@@ -327,6 +318,9 @@ namespace zlpanel {
             ftype_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_,
                 juce::dontSendNotification);
+            ftype_box_.getBox().onChange = [this, band]() {
+                band_helper::handleFilterTypeChange(p_ref_, base_, band, ftype_box_.getBox().getSelectedItemIndex());
+            };
             slope_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 slope_box_.getBox(), p_ref_.parameters_, zlp::POrder::kID + band_s, updater_,
                 juce::dontSendNotification);
@@ -356,6 +350,7 @@ namespace zlpanel {
             slope_ptr_ = nullptr;
 
             ftype_attachment_.reset();
+            ftype_box_.getBox().onChange = nullptr;
             slope_attachment_.reset();
             stereo_attachment_.reset();
             q_attachment_.reset();
