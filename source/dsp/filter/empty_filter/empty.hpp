@@ -62,7 +62,12 @@ namespace zldsp::filter {
         }
 
         [[nodiscard]] FilterParameters getParas() const {
-            return FilterParameters{getFilterType(), getOrder(), getFreq(), getGain(), getQ()};
+            FilterParameters paras{getFilterType(), getOrder(), getFreq(), getGain(), getQ()};
+            if (paras.order == 1
+                && (paras.filter_type == kPeak || paras.filter_type == kNotch || paras.filter_type == kBandPass)) {
+                paras.order = 2;
+            }
+            return paras;
         }
 
     private:
