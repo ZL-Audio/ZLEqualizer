@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 #include "../../PluginProcessor.hpp"
@@ -133,9 +134,9 @@ namespace zlpanel::band_helper {
 
     inline void turnOffBand(PluginProcessor& p, const size_t band) {
         const auto band_s = std::to_string(band);
+        updateValue(p.parameters_.getParameter(zlp::PFilterStatus::kID + band_s), 0.f);
         updateValue(p.parameters_.getParameter(zlp::PPassScaleON::kID + band_s), 0.f);
         updateValue(p.parameters_.getParameter(zlp::PPassScaleV::kID + band_s), 1.f);
-        updateValue(p.parameters_.getParameter(zlp::PFilterStatus::kID + band_s), 0.f);
     }
 
     inline void turnOffBand(PluginProcessor& p, const size_t band, juce::SelectedItemSet<size_t>& items_set) {
@@ -148,6 +149,40 @@ namespace zlpanel::band_helper {
         } else {
             turnOffBand(p, band);
         }
+    }
+
+    inline size_t splitBand(PluginProcessor& p, const size_t source,
+                            const zlp::FilterStereo stereo1, const zlp::FilterStereo stereo2) {
+        const auto destination = findOffBand(p);
+        if (destination == zlp::kBandNum) {
+            return destination;
+        }
+
+        const auto source_s = std::to_string(source);
+        const auto destination_s = std::to_string(destination);
+        for (const auto& id : kBandTransferParamIDs) {
+            const std::string_view key{id};
+            if (key == zlp::PFilterStatus::kID || key == zlp::PLRMode::kID) {
+                continue;
+            }
+            const auto* from = p.parameters_.getParameter(id + source_s);
+            updateValue(p.parameters_.getParameter(id + destination_s), from->getValue());
+        }
+
+        // keep the destination off until both bands are routed
+        const auto* source_status = p.parameters_.getParameter(zlp::PFilterStatus::kID + source_s);
+        auto* destination_status = p.parameters_.getParameter(zlp::PFilterStatus::kID + destination_s);
+        const auto mode = static_cast<zlp::FilterStereo>(
+            std::round(getValue(p.parameters_, zlp::PLRMode::kID + source_s)));
+        const auto destination_mode = mode == stereo2 ? stereo1 : stereo2;
+        updateValue(p.parameters_.getParameter(zlp::PLRMode::kID + destination_s),
+                    zlp::PLRMode::convertTo01(destination_mode));
+        if (mode != stereo1 && mode != stereo2) {
+            updateValue(p.parameters_.getParameter(zlp::PLRMode::kID + source_s),
+                        zlp::PLRMode::convertTo01(stereo1));
+        }
+        updateValue(destination_status, source_status->getValue());
+        return destination;
     }
 
     inline void applyBandFromValueTree(PluginProcessor& p, const size_t band, const juce::ValueTree& filter) {

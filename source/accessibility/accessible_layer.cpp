@@ -435,30 +435,10 @@ namespace zlaccessibility {
         if (band1 >= zlp::kBandNum) {
             return;
         }
-        const auto band2 = zlpanel::band_helper::findOffBand(p_ref_);
+        const auto band2 = zlpanel::band_helper::splitBand(p_ref_, band1, stereo1, stereo2);
         if (band2 == zlp::kBandNum) {
             announce("No free band slot available to split");
             return;
-        }
-        const auto band1_s = std::to_string(band1);
-        const auto band2_s = std::to_string(band2);
-        for (const auto& id : zlpanel::band_helper::kBandTransferParamIDs) {
-            if (id != zlp::PLRMode::kID) {
-                auto* para1 = p_ref_.parameters_.getParameter(id + band1_s);
-                auto* para2 = p_ref_.parameters_.getParameter(id + band2_s);
-                zlpanel::updateValue(para2, para1->getValue());
-            }
-        }
-        auto* para1 = p_ref_.parameters_.getParameter(zlp::PLRMode::kID + band1_s);
-        auto* para2 = p_ref_.parameters_.getParameter(zlp::PLRMode::kID + band2_s);
-        const auto current_mode = para1->convertFrom0to1(para1->getValue());
-        if (std::abs(current_mode - static_cast<float>(stereo1)) < 0.1f) {
-            zlpanel::updateValue(para2, para2->convertTo0to1(static_cast<float>(stereo2)));
-        } else if (std::abs(current_mode - static_cast<float>(stereo2)) < 0.1f) {
-            zlpanel::updateValue(para2, para2->convertTo0to1(static_cast<float>(stereo1)));
-        } else {
-            zlpanel::updateValue(para1, para1->convertTo0to1(static_cast<float>(stereo1)));
-            zlpanel::updateValue(para2, para2->convertTo0to1(static_cast<float>(stereo2)));
         }
         base_.setSelectedBand(band2);
         syncActiveBandGroups();

@@ -131,28 +131,9 @@ namespace zlpanel {
         if (band1 == zlp::kBandNum) {
             return;
         }
-        const auto band2 = band_helper::findOffBand(p_ref_);
+        const auto band2 = band_helper::splitBand(p_ref_, band1, stereo1, stereo2);
         if (band2 == zlp::kBandNum) {
             return;
-        }
-        const auto band1_s = std::to_string(band1);
-        const auto band2_s = std::to_string(band2);
-        for (auto& ID : band_helper::kBandTransferParamIDs) {
-            if (ID != zlp::PLRMode::kID) {
-                auto* para1 = p_ref_.parameters_.getParameter(ID + band1_s);
-                auto* para2 = p_ref_.parameters_.getParameter(ID + band2_s);
-                updateValue(para2, para1->getValue());
-            }
-        }
-        auto* para1 = p_ref_.parameters_.getParameter(zlp::PLRMode::kID + band1_s);
-        auto* para2 = p_ref_.parameters_.getParameter(zlp::PLRMode::kID + band2_s);
-        if (std::abs(para1->convertFrom0to1(para1->getValue()) - static_cast<float>(stereo1)) < .1f) {
-            updateValue(para2, para2->convertTo0to1(static_cast<float>(stereo2)));
-        } else if (std::abs(para1->convertFrom0to1(para1->getValue()) - static_cast<float>(stereo2)) < .1f) {
-            updateValue(para2, para2->convertTo0to1(static_cast<float>(stereo1)));
-        } else {
-            updateValue(para1, para1->convertTo0to1(static_cast<float>(stereo1)));
-            updateValue(para2, para2->convertTo0to1(static_cast<float>(stereo2)));
         }
         base_.setSelectedBand(band2);
         setVisible(false);
