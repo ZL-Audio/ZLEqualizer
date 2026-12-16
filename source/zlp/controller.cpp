@@ -275,6 +275,7 @@ namespace zlp {
         }
         publishLatency();
 
+        to_update_dynamic_.signal();
         to_update_delay_.signal();
         to_update_output_.signal();
         to_update_.signal();
