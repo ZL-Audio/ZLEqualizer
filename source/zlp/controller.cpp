@@ -703,11 +703,7 @@ namespace zlp {
             c_sgc_on_ = sgc_on;
             if (c_sgc_on_) {
                 for (const size_t& band : not_off_total_) {
-                    if (c_filter_status_[band] == kOn) {
-                        sgc_values_[band] = zldsp::filter::getGainCompensation(filter_paras_[band]);
-                    } else {
-                        sgc_values_[band] = 0.0;
-                    }
+                    sgc_values_[band] = zldsp::filter::getGainCompensation(filter_paras_[band]);
                 }
                 updateSGC();
             }
