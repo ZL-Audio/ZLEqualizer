@@ -11,6 +11,8 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 #include "../../PluginProcessor.hpp"
 #include "juce_parameter_value.hpp"
@@ -77,46 +79,33 @@ namespace zlpanel::band_helper {
             return zlp::kBandNum;
         }
 
-        const auto c_freq = getValue(p.parameters_, zlp::PFreq::kID + std::to_string(c_band));
-
-        float closest_freq = is_right ? zlp::PFreq::kRange.end + 1.f : zlp::PFreq::kRange.start - 1.f;
-        std::optional<size_t> closest_freq_index;
+        // use the slot index to order bands at the same frequency
+        using BandKey = std::pair<float, size_t>;
+        const BandKey current{getValue(p.parameters_, zlp::PFreq::kID + std::to_string(c_band)), c_band};
+        std::optional<BandKey> closest;
 
         for (size_t band = 0; band < zlp::kBandNum; ++band) {
             // current band, ignore
             if (band == c_band) {
                 continue;
             }
+            const auto suffix = std::to_string(band);
             // off band, ignore
-            if (getValue(p.parameters_, zlp::PFilterStatus::kID + std::to_string(band)) < .5f) {
+            if (getValue(p.parameters_, zlp::PFilterStatus::kID + suffix) < .5f) {
                 continue;
             }
 
-            const auto freq = getValue(p.parameters_, zlp::PFreq::kID + std::to_string(band));
+            const BandKey candidate{getValue(p.parameters_, zlp::PFreq::kID + suffix), band};
             if constexpr (is_right) {
-                if (freq >= c_freq) {
-                    // find closest higher freq
-                    if (freq < closest_freq) {
-                        closest_freq = freq;
-                        closest_freq_index = band;
-                    }
+                if (candidate > current && (!closest || candidate < *closest)) {
+                    closest = candidate;
                 }
-            } else {
-                if (freq <= c_freq) {
-                    // find closest lower freq
-                    if (freq > closest_freq) {
-                        closest_freq = freq;
-                        closest_freq_index = band;
-                    }
-                }
+            } else if (candidate < current && (!closest || candidate > *closest)) {
+                closest = candidate;
             }
         }
 
-        if (closest_freq_index) {
-            return closest_freq_index.value();
-        } else {
-            return zlp::kBandNum;
-        }
+        return closest ? closest->second : zlp::kBandNum;
     }
 
     inline void turnOffBand(PluginProcessor& p, const size_t band) {
