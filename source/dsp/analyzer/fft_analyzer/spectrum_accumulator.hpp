@@ -30,9 +30,13 @@ namespace zldsp::analyzer {
             std::ranges::fill(sums_, 0.0);
         }
 
+        [[nodiscard]] bool hasData() const {
+            return sum_count_ > 0;
+        }
+
         void process(std::span<float> spectrum_abs_sqr, const bool accumulate = true) {
             assert(spectrum_abs_sqr.size() == sums_.size());
-            if (!accumulate && sum_count_ == 0) {
+            if (!accumulate && !hasData()) {
                 std::ranges::fill(spectrum_abs_sqr, 0.f);
                 return;
             }

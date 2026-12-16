@@ -183,7 +183,7 @@ namespace zlpanel {
 
         void processTargetNatural();
 
-        void processDiff();
+        void processDiff(SideMode mode);
 
         void createPath(juce::Path& path) const;
 

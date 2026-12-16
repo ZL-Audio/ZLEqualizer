@@ -374,7 +374,8 @@ namespace zlpanel {
         // process main FFT & path
         processMainFFT(total_consumed);
         // process side FFT & path
-        switch (side_mode_.load(std::memory_order::relaxed)) {
+        const auto mode = side_mode_.load(std::memory_order::relaxed);
+        switch (mode) {
         case SideMode::kSide: {
             processSideFFT(total_consumed);
             break;
@@ -396,7 +397,7 @@ namespace zlpanel {
             break;
         }
         }
-        processDiff();
+        processDiff(mode);
         if (thread.threadShouldExit()) {
             return;
         }
@@ -566,7 +567,7 @@ namespace zlpanel {
         createPath(paths_[i].getWriter());
     }
 
-    void MatchFFTPanel::processDiff() {
+    void MatchFFTPanel::processDiff(const SideMode mode) {
         namespace hn = hwy::HWY_NAMESPACE;
         static constexpr hn::ScalableTag<float> d;
         static constexpr size_t lanes = hn::MaxLanes(d);
@@ -604,7 +605,8 @@ namespace zlpanel {
             }
         }
         const bool is_diff_ready = c_sample_rate_ > 0.0 &&
-            static_cast<double>(main_signal_samples_) >= kMinDiffSignalSeconds * c_sample_rate_;
+            static_cast<double>(main_signal_samples_) >= kMinDiffSignalSeconds * c_sample_rate_ &&
+            (mode != SideMode::kSide || accumulators_[1].hasData());
         diff_ready_.store(is_diff_ready, std::memory_order::relaxed);
         if (is_diff_ready) {
             zldsp::vector::fma(ys_.data(), dbs.data(), c_k_, c_b_, ys_.size());
