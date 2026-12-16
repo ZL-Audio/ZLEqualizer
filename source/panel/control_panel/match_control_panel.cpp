@@ -178,7 +178,8 @@ namespace zlpanel {
         addAndMakeVisible(limit_combobox_);
 
         fit_start_button_.getButton().onClick = [this]() {
-            if (match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch) {
+            if (match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch
+                || !match_fft_panel_.isDiffReady()) {
                 return;
             }
             clearAllBands();

@@ -67,6 +67,8 @@ namespace zlpanel {
 
         MatchPhase getMatchPhase() const;
 
+        bool isDiffReady() const;
+
         void setMatchLimit(float match_limit);
 
         void updateMatchNumBand(size_t num_band);

@@ -179,6 +179,10 @@ namespace zlpanel {
         return current_fit_id_.load(std::memory_order::acquire) != 0 ? MatchPhase::kMatch : MatchPhase::kAnalyze;
     }
 
+    bool MatchFFTPanel::isDiffReady() const {
+        return diff_ready_.load(std::memory_order::relaxed);
+    }
+
     void MatchFFTPanel::setMatchLimit(const float match_limit) {
         match_limit_.store(match_limit, std::memory_order::relaxed);
     }
