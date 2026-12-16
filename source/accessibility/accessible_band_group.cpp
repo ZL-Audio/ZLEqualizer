@@ -263,10 +263,6 @@ namespace zlaccessibility {
             if (side_ftype == 0 && side_slope_box_.getSelectedId() == 1) {
                 side_slope_box_.setSelectedId(2, juce::sendNotificationSync);
             }
-            if (side_ftype != 0) {
-                auto* para = p_ref_.parameters_.getParameter(zlp::PSideQ::kID + band_suffix_);
-                zlpanel::updateValue(para, para->getDefaultValue());
-            }
             syncEnableStates();
         };
         setupComboBox(side_slope_box_, "Sidechain Slope", zlp::PSideOrder::kChoices, dynamic_group_);

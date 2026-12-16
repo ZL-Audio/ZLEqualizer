@@ -48,7 +48,7 @@ namespace zlp {
             update_flag_.signal();
             whole_update_flag_.signal();
             if (side_link_.load(std::memory_order::relaxed) > .5f) {
-                updateSideFilterType();
+                updateLinkedSideFilter();
             }
         } else if (parameter_ID.startsWith(POrder::kID)) {
             empty_.setOrder(POrder::kOrderArray[static_cast<size_t>(std::round(value))]);
@@ -80,15 +80,19 @@ namespace zlp {
             controller_.setScale(idx_, static_cast<double>(value) / 100.0);
         } else if (parameter_ID.startsWith(PSideLink::kID)) {
             if (value > .5f) {
-                updateSideFilterType();
-                updateSideFreq();
-                updateSideQ();
+                updateLinkedSideFilter();
             }
         } else if (parameter_ID.startsWith(PGainScale::kID)) {
             empty_.setGain(std::clamp(gain_.load(std::memory_order::relaxed) * (value / 100.f), -30.f, 30.f));
             update_flag_.signal();
             whole_update_flag_.signal();
         }
+    }
+
+    void FilterAttach::updateLinkedSideFilter() {
+        updateSideFilterType();
+        updateSideFreq();
+        updateSideQ();
     }
 
     void FilterAttach::updateSideFilterType() {

@@ -238,10 +238,6 @@ namespace zlpanel {
             if (is_band_pass && slope_box_.getBox().getSelectedId() == 1) {
                 slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
             }
-            if (const auto band = base_.getSelectedBand(); band < zlp::kBandNum && !is_band_pass) {
-                auto* para = p_ref_.parameters_.getParameter(zlp::PSideQ::kID + std::to_string(band));
-                updateValue(para, para->getDefaultValue());
-            }
             slope_box_.getBox().setItemEnabled(1, !is_band_pass);
             slope_box_.setEditable(!is_all);
             q_slider_.setEditable(is_band_pass);
