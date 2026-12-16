@@ -905,7 +905,8 @@ namespace zlp {
         }
 
         if (c_active_fir_ != nullptr) {
-            processCorrections(c_active_fir_->fir, main_pointers, num_samples, bypass || (c_solo_.on && !bypass));
+            processCorrections(c_active_fir_->fir, main_pointers, num_samples,
+                               bypass || c_match_bypass_on_ || c_solo_.on);
         }
         // phase flip and output stereo process
         if constexpr (!bypass) {
