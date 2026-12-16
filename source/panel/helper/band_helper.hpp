@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -47,6 +48,28 @@ namespace zlpanel::band_helper {
         zlp::PSideFreq::kID,
         zlp::PSideQ::kID
     };
+
+    inline bool isSlope6Disabled(const int ftype) {
+        return ftype == zldsp::filter::kPeak || ftype == zldsp::filter::kBandPass || ftype == zldsp::filter::kNotch;
+    }
+
+    inline void updateSlopeBox(juce::ComboBox& box, const std::atomic<float>& slope, const bool slope_6_disabled) {
+        // only adjust the fallback so a pending menu selection survives the refresh
+        if (slope.load(std::memory_order::relaxed) < .5f) {
+            if (slope_6_disabled && box.getSelectedId() == 1) {
+                box.setSelectedId(2, juce::dontSendNotification);
+            } else if (!slope_6_disabled && !box.isItemEnabled(1) && box.getSelectedId() == 2) {
+                box.setSelectedId(1, juce::dontSendNotification);
+            }
+        }
+        box.setItemEnabled(1, !slope_6_disabled);
+    }
+
+    inline bool isGainFilterType(const int ftype) {
+        return ftype == zldsp::filter::kPeak || ftype == zldsp::filter::kLowShelf
+            || ftype == zldsp::filter::kHighShelf || ftype == zldsp::filter::kTiltShelf
+            || ftype == zldsp::filter::kFlatTilt || ftype == zldsp::filter::kFlatGain;
+    }
 
     inline zldsp::filter::FilterType getInitialFilterType(const float frequency, const float gain_portion = 0.f) {
         if (frequency < 20.f && std::abs(gain_portion) < .2f) {

@@ -100,6 +100,11 @@ namespace zlpanel {
             box->getLAF().setOption(popup_option);
             addAndMakeVisible(box);
         }
+        ftype_box_.getBox().onChange = [this]() {
+            if (ftype_box_.getBox().getSelectedItemIndex() == 0 && slope_box_.getBox().getSelectedId() == 1) {
+                slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
+            }
+        };
 
         for (auto& s : {&th_slider_, &knee_slider_}) {
             if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
@@ -228,17 +233,15 @@ namespace zlpanel {
 
     void RightControlPanel::repaintCallBackSlow() {
         updater_.updateComponents();
-        if (c_side_ftype_ != ftype_box_.getBox().getSelectedItemIndex()) {
-            c_side_ftype_ = ftype_box_.getBox().getSelectedItemIndex();
-            if (c_side_ftype_ < 0) {
-                return;
-            }
-            const auto is_band_pass = c_side_ftype_ == 0;
+        if (ftype_ptr_ == nullptr || slope_ptr_ == nullptr) {
+            return;
+        }
+        const auto ftype = static_cast<int>(std::round(ftype_ptr_->load(std::memory_order::relaxed)));
+        const auto is_band_pass = ftype == 0;
+        band_helper::updateSlopeBox(slope_box_.getBox(), *slope_ptr_, is_band_pass);
+        if (c_side_ftype_ != ftype) {
+            c_side_ftype_ = ftype;
             const auto is_all = c_side_ftype_ == zlp::PSideFilterType::kAllI;
-            if (is_band_pass && slope_box_.getBox().getSelectedId() == 1) {
-                slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
-            }
-            slope_box_.getBox().setItemEnabled(1, !is_band_pass);
             slope_box_.setEditable(!is_all);
             q_slider_.setEditable(is_band_pass);
             q_label_.setAlpha(is_band_pass ? 1.f : .5f);
@@ -259,10 +262,14 @@ namespace zlpanel {
                 swap_button_.getButton(), p_ref_.parameters_, zlp::PSideSwap::kID + band_s, updater_);
             link_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
                 link_button_.getButton(), p_ref_.parameters_, zlp::PSideLink::kID + band_s, updater_);
+            ftype_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PSideFilterType::kID + band_s);
+            slope_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PSideOrder::kID + band_s);
             ftype_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
-                ftype_box_.getBox(), p_ref_.parameters_, zlp::PSideFilterType::kID + band_s, updater_);
+                ftype_box_.getBox(), p_ref_.parameters_, zlp::PSideFilterType::kID + band_s, updater_,
+                juce::dontSendNotification);
             slope_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
-                slope_box_.getBox(), p_ref_.parameters_, zlp::PSideOrder::kID + band_s, updater_);
+                slope_box_.getBox(), p_ref_.parameters_, zlp::PSideOrder::kID + band_s, updater_,
+                juce::dontSendNotification);
             th_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 th_slider_.getSlider(), p_ref_.parameters_, zlp::PThreshold::kID + band_s, updater_);
             th_slider_.setComponentID(zlp::PThreshold::kID + band_s);
@@ -289,6 +296,8 @@ namespace zlpanel {
             auto_attachment_.reset();
             relative_attachment_.reset();
             swap_attachment_.reset();
+            ftype_ptr_ = nullptr;
+            slope_ptr_ = nullptr;
             ftype_attachment_.reset();
             slope_attachment_.reset();
             th_attachment_.reset();

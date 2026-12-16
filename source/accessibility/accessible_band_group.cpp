@@ -45,21 +45,6 @@ namespace zlaccessibility {
             box.setWantsKeyboardFocus(true);
             parent.addAndMakeVisible(box);
         }
-
-        bool isSlope6Disabled(const int ftype) {
-            return ftype == static_cast<int>(zldsp::filter::kPeak)
-                || ftype == static_cast<int>(zldsp::filter::kBandPass)
-                || ftype == static_cast<int>(zldsp::filter::kNotch);
-        }
-    }
-
-    bool AccessibleBandGroup::isGainFilterType(const int ftype) {
-        return ftype == static_cast<int>(zldsp::filter::kPeak)
-            || ftype == static_cast<int>(zldsp::filter::kLowShelf)
-            || ftype == static_cast<int>(zldsp::filter::kHighShelf)
-            || ftype == static_cast<int>(zldsp::filter::kTiltShelf)
-            || ftype == static_cast<int>(zldsp::filter::kFlatTilt)
-            || ftype == static_cast<int>(zldsp::filter::kFlatGain);
     }
 
     AccessibleBandGroup::AccessibleBandGroup(PluginProcessor& p,
@@ -119,7 +104,8 @@ namespace zlaccessibility {
           slope_ref_(*p.parameters_.getRawParameterValue(zlp::POrder::kID + band_suffix_)),
           pass_scale_on_ref_(*p.parameters_.getRawParameterValue(zlp::PPassScaleON::kID + band_suffix_)),
           dynamic_on_ref_(*p.parameters_.getRawParameterValue(zlp::PDynamicON::kID + band_suffix_)),
-          side_ftype_ref_(*p.parameters_.getRawParameterValue(zlp::PSideFilterType::kID + band_suffix_)) {
+          side_ftype_ref_(*p.parameters_.getRawParameterValue(zlp::PSideFilterType::kID + band_suffix_)),
+          side_slope_ref_(*p.parameters_.getRawParameterValue(zlp::PSideOrder::kID + band_suffix_)) {
         setInterceptsMouseClicks(false, false);
         setFocusContainerType(FocusContainerType::focusContainer);
         setWantsKeyboardFocus(false);
@@ -153,10 +139,10 @@ namespace zlaccessibility {
                 return;
             }
             const auto ftype = type_box_.getSelectedItemIndex();
-            if (isSlope6Disabled(ftype) && slope_box_.getSelectedId() == 1) {
+            if (zlpanel::band_helper::isSlope6Disabled(ftype) && slope_box_.getSelectedId() == 1) {
                 slope_box_.setSelectedId(2, juce::sendNotificationSync);
             }
-            if (!isGainFilterType(ftype) && dynamic_button_.getToggleState()) {
+            if (!zlpanel::band_helper::isGainFilterType(ftype) && dynamic_button_.getToggleState()) {
                 dynamic_button_.setToggleState(false, juce::sendNotificationSync);
             }
             syncEnableStates();
@@ -401,14 +387,13 @@ namespace zlaccessibility {
         }
 
         const auto ftype = static_cast<int>(std::round(ftype_ref_.load(std::memory_order::relaxed)));
-        const auto slope = static_cast<int>(std::round(slope_ref_.load(std::memory_order::relaxed)));
+        zlpanel::band_helper::updateSlopeBox(slope_box_, slope_ref_, zlpanel::band_helper::isSlope6Disabled(ftype));
+        const auto slope = slope_box_.getSelectedItemIndex();
+        const auto gain_enabled = zlpanel::band_helper::isGainFilterType(ftype);
         if (ftype != cached_ftype_ || slope != cached_slope_) {
             cached_ftype_ = ftype;
             cached_slope_ = slope;
 
-            slope_box_.setItemEnabled(1, !isSlope6Disabled(ftype));
-
-            const auto gain_enabled = isGainFilterType(ftype);
             const auto show_pass_scale = (ftype == static_cast<int>(zldsp::filter::kLowPass))
                 || (ftype == static_cast<int>(zldsp::filter::kHighPass));
 
@@ -426,7 +411,8 @@ namespace zlaccessibility {
 
         pass_scale_slider_.setEnabled(pass_scale_on_ref_.load(std::memory_order::relaxed) > 0.5f);
 
-        const auto dynamic_on = dynamic_on_ref_.load(std::memory_order::relaxed) > 0.5f;
+        const auto dynamic_on = gain_enabled && dynamic_on_ref_.load(std::memory_order::relaxed) > 0.5f;
+        dynamic_button_.setToggleState(dynamic_on, juce::dontSendNotification);
         if (dynamic_on != cached_dynamic_on_ || dynamic_group_.isVisible() != dynamic_on) {
             cached_dynamic_on_ = dynamic_on;
             dynamic_group_.setVisible(dynamic_on);
@@ -436,11 +422,11 @@ namespace zlaccessibility {
         }
 
         const auto side_ftype = static_cast<int>(std::round(side_ftype_ref_.load(std::memory_order::relaxed)));
+        const auto is_band_pass = side_ftype == 0;
+        zlpanel::band_helper::updateSlopeBox(side_slope_box_, side_slope_ref_, is_band_pass);
         if (side_ftype != cached_side_ftype_) {
             cached_side_ftype_ = side_ftype;
-            const auto is_band_pass = (side_ftype == 0);
             const auto is_all = (side_ftype == zlp::PSideFilterType::kAllI);
-            side_slope_box_.setItemEnabled(1, !is_band_pass);
             side_slope_box_.setEnabled(!is_all);
             side_q_slider_.setEnabled(is_band_pass);
         }
@@ -453,14 +439,15 @@ namespace zlaccessibility {
             0, zlp::PFilterType::kChoices.size() - 1);
         const auto order = std::clamp(
             static_cast<int>(std::round(slope_ref_.load(std::memory_order::relaxed))),
-            0, zlp::POrder::kChoices.size() - 1);
+            zlpanel::band_helper::isSlope6Disabled(ftype) ? 1 : 0, zlp::POrder::kChoices.size() - 1);
         const auto lr_mode = std::clamp(
             static_cast<int>(std::round(zlpanel::getValue(p_ref_.parameters_, zlp::PLRMode::kID + band_suffix_))),
             0, zlp::PLRMode::kChoices.size() - 1);
         const auto freq = zlpanel::getValue(p_ref_.parameters_, zlp::PFreq::kID + band_suffix_);
         const auto gain = zlpanel::getValue(p_ref_.parameters_, zlp::PGain::kID + band_suffix_);
         const auto q = zlpanel::getValue(p_ref_.parameters_, zlp::PQ::kID + band_suffix_);
-        const auto dynamic_on = dynamic_on_ref_.load(std::memory_order::relaxed) > 0.5f;
+        const auto gain_enabled = zlpanel::band_helper::isGainFilterType(ftype);
+        const auto dynamic_on = gain_enabled && dynamic_on_ref_.load(std::memory_order::relaxed) > 0.5f;
         const auto pass_scale_on = pass_scale_on_ref_.load(std::memory_order::relaxed) > 0.5f;
         const auto pass_scale_v = zlpanel::getValue(p_ref_.parameters_, zlp::PPassScaleV::kID + band_suffix_);
 
@@ -468,7 +455,7 @@ namespace zlaccessibility {
             + zlp::PFilterType::kChoices[ftype] + ", "
             + formatFrequency(freq);
 
-        if (isGainFilterType(ftype)) {
+        if (gain_enabled) {
             summary += ", " + formatSignedDecibels(gain);
         } else if ((ftype == static_cast<int>(zldsp::filter::kLowPass)
                     || ftype == static_cast<int>(zldsp::filter::kHighPass))

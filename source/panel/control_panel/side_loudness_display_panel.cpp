@@ -34,10 +34,8 @@ namespace zlpanel {
     void SideLoudnessDisplayPanel::updateBand() {
         if (base_.getSelectedBand() < zlp::kBandNum) {
             const auto band_s = std::to_string(base_.getSelectedBand());
-            dynamic_on_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicON::kID + band_s);
             dynamic_learn_on_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicLearn::kID + band_s);
         } else {
-            dynamic_on_ = nullptr;
             dynamic_learn_on_ = nullptr;
         }
     }
@@ -48,17 +46,9 @@ namespace zlpanel {
         }
     }
 
-    void SideLoudnessDisplayPanel::repaintCallBackSlow() {
-        if (dynamic_on_ != nullptr) {
-            if (dynamic_on_->load(std::memory_order::relaxed) > .5f
-                && dynamic_learn_on_->load(std::memory_order::relaxed) < .5f) {
-                setVisible(true);
-            } else {
-                setVisible(false);
-            }
-        } else {
-            setVisible(false);
-        }
+    void SideLoudnessDisplayPanel::repaintCallBackSlow(const bool dynamic_active) {
+        setVisible(dynamic_active && dynamic_learn_on_ != nullptr
+                   && dynamic_learn_on_->load(std::memory_order::relaxed) < .5f);
     }
 
     void SideLoudnessDisplayPanel::lookAndFeelChanged() {

@@ -13,15 +13,15 @@ namespace zlpanel {
     ControlPanel::ControlPanel(PluginProcessor& p, zlgui::UIState& base,
                                MatchFFTPanel& match_fft_panel,
                                const multilingual::TooltipHelper& tooltip_helper) :
-        p_ref_(p), base_(base),
+        base_(base),
         left_control_panel_(p, base, tooltip_helper),
         right_control_panel_(p, base, tooltip_helper),
         side_loudness_display_panel_(p, base),
         match_control_panel_(p, base, match_fft_panel, tooltip_helper) {
-        addAndMakeVisible(mouse_event_eater_);
+        addChildComponent(mouse_event_eater_);
 
         left_control_panel_.setBufferedToImage(true);
-        addAndMakeVisible(left_control_panel_);
+        addChildComponent(left_control_panel_);
 
         right_control_panel_.setBufferedToImage(true);
         addChildComponent(right_control_panel_);
@@ -78,9 +78,7 @@ namespace zlpanel {
         bound.removeFromBottom(3 * h_padding + slider_height);
         side_loudness_display_panel_.setBounds(bound.removeFromBottom(slider_height));
 
-        if (dynamic_on_ptr_ != nullptr) {
-            changeLeftRightBound(c_dynamic_on_);
-        }
+        changeLeftRightBound(right_control_panel_.isVisible());
     }
 
     void ControlPanel::repaintCallBack() {
@@ -88,32 +86,27 @@ namespace zlpanel {
     }
 
     void ControlPanel::repaintCallBackSlow() {
-        if (dynamic_on_ptr_ != nullptr) {
-            const auto dynamic_on = dynamic_on_ptr_->load(std::memory_order::relaxed) > .5f;
-            if (dynamic_on != c_dynamic_on_) {
-                c_dynamic_on_ = dynamic_on;
-                changeLeftRightBound(c_dynamic_on_);
-                left_control_panel_.turnOnOffDynamic(c_dynamic_on_);
-            }
+        if (left_control_panel_.isVisible()) {
             left_control_panel_.repaintCallBackSlow();
+            const auto dynamic_active = left_control_panel_.isDynamicActive();
+            if (right_control_panel_.isVisible() != dynamic_active) {
+                changeLeftRightBound(dynamic_active);
+            }
             right_control_panel_.repaintCallBackSlow();
-            side_loudness_display_panel_.repaintCallBackSlow();
+            side_loudness_display_panel_.repaintCallBackSlow(dynamic_active);
         }
     }
 
     void ControlPanel::updateBand() {
-        if (base_.getSelectedBand() < zlp::kBandNum) {
-            const auto band_s = std::to_string(base_.getSelectedBand());
-            dynamic_on_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicON::kID + band_s);
-            changeLeftRightBound(dynamic_on_ptr_->load(std::memory_order::relaxed) > .5f);
+        const auto selected = base_.getSelectedBand() < zlp::kBandNum;
+        mouse_event_eater_.setVisible(selected);
+        left_control_panel_.setVisible(selected);
+        if (selected) {
             left_control_panel_.updateBand();
             right_control_panel_.updateBand();
             side_loudness_display_panel_.updateBand();
-            left_control_panel_.setVisible(true);
         } else {
-            dynamic_on_ptr_ = nullptr;
-            left_control_panel_.setVisible(false);
-            right_control_panel_.setVisible(false);
+            changeLeftRightBound(false);
             side_loudness_display_panel_.setVisible(false);
         }
         base_.setPanelProperty(zlgui::PanelSettingIdx::kDynamicExtraPanel, 0.0);

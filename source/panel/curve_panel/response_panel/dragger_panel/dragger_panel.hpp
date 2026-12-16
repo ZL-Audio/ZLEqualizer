@@ -138,8 +138,6 @@ namespace zlpanel {
         bool is_slope_attach_side_{false};
         std::atomic<float>* ftype_idx_ref_{};
         float c_ftype_idx_{-1.f};
-        std::atomic<float>* side_ftype_idx_ref_{};
-        float c_side_ftype_idx_{-1.f};
         zlgui::slider::SnappingSlider<true> slope_slider_;
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> slope_attachment_;
 
@@ -158,6 +156,8 @@ namespace zlpanel {
         [[nodiscard]] bool isSideAll() const;
 
         void updateSlopeAttachment();
+
+        void toggleDynamic(size_t band);
 
         bool isEnterSoloTriggered(zlgui::MouseActionType type, const juce::ModifierKeys& mods) const;
 

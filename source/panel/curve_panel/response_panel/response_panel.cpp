@@ -325,6 +325,7 @@ namespace zlpanel {
         } else if (parameter_ID.startsWith(zlp::PFilterType::kID)) {
             empty_[band].setFilterType(static_cast<zldsp::filter::FilterType>(std::round(value)));
             to_update_empty_flags_[band].signal();
+            to_update_dynamic_ons_.signal();
         } else if (parameter_ID.startsWith(zlp::POrder::kID)) {
             empty_[band].setOrder(zlp::POrder::kOrderArray[static_cast<size_t>(std::round(value))]);
             to_update_empty_flags_[band].signal();
@@ -393,7 +394,8 @@ namespace zlpanel {
         // update dynamic ons
         if (update_dynamic_ons) {
             for (size_t band = 0; band < zlp::kBandNum; ++band) {
-                const auto dynamic_on = dynamic_ons_[band].load(std::memory_order::relaxed);
+                const auto dynamic_on = dynamic_ons_[band].load(std::memory_order::relaxed)
+                    && band_helper::isGainFilterType(empty_[band].getFilterType());
                 if (c_dynamic_ons_[band] != dynamic_on) {
                     c_dynamic_ons_[band] = dynamic_on;
                     to_update_target_y_flags_[band] = dynamic_on;

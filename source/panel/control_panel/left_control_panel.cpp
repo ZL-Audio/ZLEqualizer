@@ -134,6 +134,15 @@ namespace zlpanel {
             box->getLAF().setOption(popup_option);
             addAndMakeVisible(box);
         }
+        ftype_box_.getBox().onChange = [this]() {
+            const auto ftype = ftype_box_.getBox().getSelectedItemIndex();
+            if (band_helper::isSlope6Disabled(ftype) && slope_box_.getBox().getSelectedId() == 1) {
+                slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
+            }
+            if (!band_helper::isGainFilterType(ftype) && dynamic_button_.getToggleState()) {
+                dynamic_button_.getButton().setToggleState(false, juce::sendNotificationSync);
+            }
+        };
 
         dynamic_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(dynamic_button_);
@@ -250,25 +259,16 @@ namespace zlpanel {
     }
 
     void LeftControlPanel::repaintCallBackSlow() {
-        if (ftype_ptr_ != nullptr && slope_ptr_ != nullptr) {
+        updater_.updateComponents();
+        if (ftype_ptr_ != nullptr && slope_ptr_ != nullptr && dynamic_on_ptr_ != nullptr) {
             const auto ftype = static_cast<int>(std::round(ftype_ptr_->load(std::memory_order::relaxed)));
-            const auto slope = static_cast<int>(std::round(slope_ptr_->load(std::memory_order::relaxed)));
+            band_helper::updateSlopeBox(slope_box_.getBox(), *slope_ptr_, band_helper::isSlope6Disabled(ftype));
+            const auto slope = slope_box_.getBox().getSelectedItemIndex();
+            const auto gain_enabled = band_helper::isGainFilterType(ftype);
 
             if (ftype != c_ftype_ || c_slope_ != slope) {
                 c_ftype_ = ftype;
                 c_slope_ = slope;
-                const auto slope_6_disabled = (ftype == static_cast<int>(zldsp::filter::kPeak))
-                    || (ftype == static_cast<int>(zldsp::filter::kBandPass))
-                    || (ftype == static_cast<int>(zldsp::filter::kNotch));
-                enableSlope6(!slope_6_disabled);
-
-                const auto gain_enabled = (ftype == static_cast<int>(zldsp::filter::kPeak))
-                    || (ftype == static_cast<int>(zldsp::filter::kLowShelf))
-                    || (ftype == static_cast<int>(zldsp::filter::kHighShelf))
-                    || (ftype == static_cast<int>(zldsp::filter::kTiltShelf))
-                    || (ftype == static_cast<int>(zldsp::filter::kFlatTilt))
-                    || (ftype == static_cast<int>(zldsp::filter::kFlatGain));
-                gain_slider_.setEditable(gain_enabled);
                 enableGain(gain_enabled);
 
                 const auto show_pass_scale = (ftype == static_cast<int>(zldsp::filter::kLowPass))
@@ -282,6 +282,13 @@ namespace zlpanel {
                 enableSlope(slope_enabled);
                 enableQ(slope_enabled && c_slope_ != 0);
             }
+            const auto dynamic_active = gain_enabled && dynamic_on_ptr_->load(std::memory_order::relaxed) > .5f;
+            dynamic_button_.getButton().setToggleState(dynamic_active, juce::dontSendNotification);
+            if (dynamic_active != dynamic_on_) {
+                dynamic_on_ = dynamic_active;
+                gain_slider_.setShowSlider2(dynamic_on_);
+                updateGainSliderComponentID();
+            }
         }
         if (pass_scale_on_ptr_ != nullptr) {
             pass_scale_slider_.setEditable(pass_scale_on_ptr_->load(std::memory_order::relaxed) > .5f);
@@ -291,7 +298,6 @@ namespace zlpanel {
             c_max_db_idx_ = max_db_idx;
             updateGainSliderDraggingDistance();
         }
-        updater_.updateComponents();
         if (filter_status_ptr_ != nullptr) {
             const auto filter_on = filter_status_ptr_->load(std::memory_order::relaxed) > 1.5f;
             if (filter_on != bypass_button_.getToggleState()) {
@@ -319,15 +325,18 @@ namespace zlpanel {
             slope_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::POrder::kID + band_s);
 
             ftype_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
-                ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_);
+                ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_,
+                juce::dontSendNotification);
             slope_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
-                slope_box_.getBox(), p_ref_.parameters_, zlp::POrder::kID + band_s, updater_);
+                slope_box_.getBox(), p_ref_.parameters_, zlp::POrder::kID + band_s, updater_,
+                juce::dontSendNotification);
             stereo_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 stereo_box_.getBox(), p_ref_.parameters_, zlp::PLRMode::kID + band_s, updater_);
             q_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 q_slider_.getSlider1(), p_ref_.parameters_, zlp::PQ::kID + band_s, updater_);
             q_slider_.setComponentID(zlp::PQ::kID + band_s);
             q_slider_.visibilityChanged();
+            dynamic_on_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicON::kID + band_s);
             dynamic_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
                 dynamic_button_.getButton(), p_ref_.parameters_, zlp::PDynamicON::kID + band_s, updater_,
                 juce::dontSendNotification);
@@ -350,6 +359,7 @@ namespace zlpanel {
             slope_attachment_.reset();
             stereo_attachment_.reset();
             q_attachment_.reset();
+            dynamic_on_ptr_ = nullptr;
             dynamic_attachment_.reset();
             pass_scale_button_attachment_.reset();
             band_label_.setText("", juce::dontSendNotification);
@@ -372,27 +382,13 @@ namespace zlpanel {
         }
     }
 
-    void LeftControlPanel::turnOnOffDynamic(const bool dynamic_on) {
-        dynamic_on_ = dynamic_on;
-        gain_slider_.setShowSlider2(dynamic_on);
-        updateGainSliderComponentID();
-    }
-
-    void LeftControlPanel::enableSlope6(const bool f) {
-        if (!f && slope_box_.getBox().getSelectedId() == 1) {
-            slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
-        }
-        slope_box_.getBox().setItemEnabled(1, f);
-    }
-
     void LeftControlPanel::enableSlope(const bool f) {
         slope_box_.setEditable(f);
     }
 
     void LeftControlPanel::enableGain(const bool f) {
-        if (!f && dynamic_button_.getToggleState()) {
-            dynamic_button_.getButton().setToggleState(false, juce::sendNotificationSync);
-        }
+        gain_slider_.setEditable(f);
+        dynamic_button_.setEnabled(f);
         dynamic_button_.setInterceptsMouseClicks(false, f);
         gain_label_.setAlpha(f ? 1.f : .5f);
     }

@@ -44,7 +44,7 @@ namespace zlpanel {
 
         void updateFreqMax(double freq_max);
 
-        void turnOnOffDynamic(bool dynamic_on);
+        [[nodiscard]] bool isDynamicActive() const { return dynamic_on_; }
 
     private:
         PluginProcessor& p_ref_;
@@ -109,9 +109,8 @@ namespace zlpanel {
         std::atomic<float>* slope_ptr_{nullptr};
         int c_slope_{-1};
 
+        std::atomic<float>* dynamic_on_ptr_{nullptr};
         bool dynamic_on_{false};
-
-        void enableSlope6(bool f);
 
         void enableSlope(bool f);
 

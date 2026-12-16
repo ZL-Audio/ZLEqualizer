@@ -99,6 +99,8 @@ namespace zlpanel {
         zlgui::slider::TwoValueRotarySlider<false, false, false> q_slider_;
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> q_attachment_;
 
+        std::atomic<float>* ftype_ptr_{nullptr};
+        std::atomic<float>* slope_ptr_{nullptr};
         int c_side_ftype_{-1};
 
         void turnOnOffAuto();

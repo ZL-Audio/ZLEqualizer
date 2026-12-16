@@ -62,8 +62,6 @@ namespace zlaccessibility {
 
         juce::Component& getPrimaryFocusControl() { return type_box_; }
 
-        static bool isGainFilterType(int ftype);
-
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
@@ -149,6 +147,7 @@ namespace zlaccessibility {
         std::atomic<float>& pass_scale_on_ref_;
         std::atomic<float>& dynamic_on_ref_;
         std::atomic<float>& side_ftype_ref_;
+        std::atomic<float>& side_slope_ref_;
 
         int cached_ftype_{-1};
         int cached_slope_{-1};

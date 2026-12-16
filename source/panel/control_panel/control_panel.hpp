@@ -41,7 +41,6 @@ namespace zlpanel {
         void updateSampleRate(double sample_rate);
 
     private:
-        PluginProcessor& p_ref_;
         zlgui::UIState& base_;
 
         juce::Component mouse_event_eater_;
@@ -49,9 +48,6 @@ namespace zlpanel {
         RightControlPanel right_control_panel_;
         SideLoudnessDisplayPanel side_loudness_display_panel_;
         MatchControlPanel match_control_panel_;
-
-        std::atomic<float>* dynamic_on_ptr_{nullptr};
-        bool c_dynamic_on_{false};
 
         juce::Rectangle<int> mouse_center_bound_{};
         juce::Rectangle<int> mouse_full_bound_{};
