@@ -601,6 +601,8 @@ namespace zlp {
 
         void updateFilterParameters(size_t i);
 
+        void updateSideFilterParameters(size_t i);
+
         void prepareFilters();
 
         void prepareCorrectionIndices();

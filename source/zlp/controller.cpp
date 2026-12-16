@@ -185,7 +185,7 @@ namespace zlp {
 
         for (size_t i = 0; i < kBandNum; ++i) {
             updateFilterParameters(i);
-            side_filter_paras_[i] = side_emptys_[i].getParas();
+            updateSideFilterParameters(i);
         }
 
         for (size_t i = 0; i < kBandNum; ++i) {
@@ -424,6 +424,16 @@ namespace zlp {
         }
     }
 
+    void Controller::updateSideFilterParameters(const size_t i) {
+        auto& side_para = side_filter_paras_[i];
+        side_para = side_emptys_[i].getParas();
+        if (zldsp::filter::isPass(side_para.filter_type)) {
+            side_para.q = std::sqrt(2.0) * .5;
+        }
+        dynamic_side_handlers_[i].setTargetGain(side_para.gain);
+        side_para.gain = 0.0;
+    }
+
     void Controller::prepareFilters() {
         // update not-off filters
         bool to_update_sgc{false};
@@ -495,16 +505,11 @@ namespace zlp {
                 }
             }
             if (c_dynamic_on_[i] && (side_empty_update_flags_[i].check() || reset)) {
-                auto side_para = side_emptys_[i].getParas();
-                if (zldsp::filter::isPass(side_para.filter_type)) {
-                    side_para.q = std::sqrt(2.0) * .5;
-                }
-                side_filter_paras_[i] = side_para;
+                updateSideFilterParameters(i);
+                const auto& side_para = side_filter_paras_[i];
                 if (c_solo_on_ && c_solo_side_ && c_solo_idx_ == i) {
                     updateSoloFilter<false>(side_para);
                 }
-                dynamic_side_handlers_[i].setTargetGain(side_para.gain);
-                side_para.gain = 0.0;
                 if (reset) {
                     side_filters_[i].forceUpdate(side_para);
                 } else {
