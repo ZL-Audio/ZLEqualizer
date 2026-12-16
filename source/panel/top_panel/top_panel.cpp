@@ -159,4 +159,8 @@ namespace zlpanel {
         output_label_.repaintCallbackSlow();
         updater_.updateComponents();
     }
+
+    void TopPanel::closeMatch() {
+        match_button_.getButton().setToggleState(false, juce::sendNotificationSync);
+    }
 }

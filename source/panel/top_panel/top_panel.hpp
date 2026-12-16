@@ -36,6 +36,8 @@ namespace zlpanel {
 
         void repaintCallbackSlow();
 
+        void closeMatch();
+
         void setScaleGradientWidth(float width);
 
     private:

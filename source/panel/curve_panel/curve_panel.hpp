@@ -52,6 +52,10 @@ namespace zlpanel {
 
         void stopThreads();
 
+        void closeMatch() {
+            top_panel_.closeMatch();
+        }
+
         auto& getFFTPanel() {
             return fft_panel_;
         }

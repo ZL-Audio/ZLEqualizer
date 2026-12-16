@@ -159,5 +159,6 @@ namespace zlpanel {
 
     void MainPanel::stopThreads() {
         curve_panel_.stopThreads();
+        curve_panel_.closeMatch();
     }
 }
