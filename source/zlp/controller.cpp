@@ -207,7 +207,7 @@ namespace zlp {
                 parallel_filters_[i].getFilter().forceUpdate(filter_paras_[i]);
             }
             side_filters_[i].prepare(sample_rate, 2, max_num_samples);
-            side_filters_[i].updateParas(side_filter_paras_[i]);
+            side_filters_[i].forceUpdate(side_filter_paras_[i]);
         }
 
         relative_powers_.fill(0.0);
