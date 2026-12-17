@@ -535,7 +535,8 @@ namespace zlp {
                 relative_powers_[i] = 0.0;
                 to_update_correction_indices_ = true;
 
-                side_empty_update_flags_[i].signal();
+                updateSideFilterParameters(i);
+                side_filters_[i].forceUpdate(side_filter_paras_[i]);
                 params.threshold_update.signal();
                 params.ar_update.signal();
                 params.extra_update.signal();
