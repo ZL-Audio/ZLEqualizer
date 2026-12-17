@@ -85,7 +85,7 @@ namespace zlaccessibility {
           dyn_auto_attach_(dyn_auto_button_, p.parameters_, zlp::PDynamicLearn::kID + band_suffix_, updater_,
                            juce::dontSendNotification),
           dyn_relative_attach_(dyn_relative_button_, p.parameters_, zlp::PDynamicRelative::kID + band_suffix_, updater_),
-          side_swap_attach_(side_swap_button_, p.parameters_, zlp::PSideSwap::kID + band_suffix_, updater_),
+          side_stereo_attach_(side_stereo_box_, p.parameters_, zlp::PSideLRMode::kID + band_suffix_, updater_),
           side_link_attach_(side_link_button_, p.parameters_, zlp::PSideLink::kID + band_suffix_, updater_),
           threshold_attach_(threshold_slider_, p.parameters_, zlp::PThreshold::kID + band_suffix_, updater_),
           knee_attach_(knee_slider_, p.parameters_, zlp::PKneeW::kID + band_suffix_, updater_),
@@ -171,11 +171,8 @@ namespace zlaccessibility {
             if (syncing_) {
                 return;
             }
-            zlpanel::band_helper::turnOnOffDynamic(p_ref_, band_index_, dynamic_button_.getToggleState(),
-                                                   getCurrentMaxDB());
-            if (!dynamic_button_.getToggleState()) {
-                zlpanel::band_helper::clearSideSolo(base_, band_index_);
-            }
+            zlpanel::band_helper::handleDynamicButtonClick(p_ref_, base_, band_index_, dynamic_button_.getToggleState(),
+                                                          getCurrentMaxDB());
             syncEnableStates();
         };
 
@@ -207,7 +204,7 @@ namespace zlaccessibility {
             }
         };
         setupToggle(dyn_relative_button_, "Dynamic Relative", dynamic_group_);
-        setupToggle(side_swap_button_, "Sidechain Swap", dynamic_group_);
+        setupComboBox(side_stereo_box_, "Sidechain Stereo Mode", zlp::PSideLRMode::kChoices, dynamic_group_);
         setupToggle(side_link_button_, "Sidechain Link", dynamic_group_);
         setupToggle(side_solo_button_, "Sidechain Solo", dynamic_group_);
         side_solo_button_.onClick = [this]() {

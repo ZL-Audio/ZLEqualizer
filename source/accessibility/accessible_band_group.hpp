@@ -90,7 +90,7 @@ namespace zlaccessibility {
         juce::ToggleButton dyn_bypass_button_;
         juce::ToggleButton dyn_auto_button_;
         juce::ToggleButton dyn_relative_button_;
-        juce::ToggleButton side_swap_button_;
+        juce::ComboBox side_stereo_box_;
         juce::ToggleButton side_link_button_;
         juce::ToggleButton side_solo_button_;
         AccessibleSlider threshold_slider_;
@@ -126,7 +126,7 @@ namespace zlaccessibility {
         zlgui::attachment::ButtonAttachment<true> dyn_bypass_attach_;
         zlgui::attachment::ButtonAttachment<true> dyn_auto_attach_;
         zlgui::attachment::ButtonAttachment<true> dyn_relative_attach_;
-        zlgui::attachment::ButtonAttachment<true> side_swap_attach_;
+        zlgui::attachment::ComboBoxAttachment<true> side_stereo_attach_;
         zlgui::attachment::ButtonAttachment<true> side_link_attach_;
         zlgui::attachment::SliderAttachment<true> threshold_attach_;
         zlgui::attachment::SliderAttachment<true> knee_attach_;

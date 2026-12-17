@@ -449,11 +449,12 @@ namespace zlp {
         static constexpr auto kDefaultV = false;
     };
 
-    class PSideSwap : public BoolParameters<PSideSwap> {
+    class PSideLRMode : public ChoiceParameters<PSideLRMode> {
     public:
-        static constexpr auto kID = "side_swap";
-        static constexpr auto kName = "Side Swap";
-        static constexpr auto kDefaultV = false;
+        static constexpr auto kID = "side_lr_mode";
+        static constexpr auto kName = "Side Stereo Mode";
+        inline static const auto& kChoices = PLRMode::kChoices;
+        static constexpr int kDefaultI = FilterStereo::kStereo;
     };
 
     class PSideLink : public BoolParameters<PSideLink> {
@@ -573,7 +574,7 @@ namespace zlp {
                        PQ::get(suffix, true, true),
                        PDynamicON::get(suffix), PDynamicLearn::get(suffix),
                        PDynamicBypass::get(suffix), PDynamicRelative::get(suffix),
-                       PSideSwap::get(suffix),
+                       PSideLRMode::get(suffix),
                        PSideLink::get(suffix, true, true),
                        PThreshold::get(suffix), PKneeW::get(suffix), PAttack::get(suffix), PRelease::get(suffix),
                        PDynamicRMSLength::get(suffix), PDynamicRMSMix::get(suffix), PDynamicSmooth::get(suffix),

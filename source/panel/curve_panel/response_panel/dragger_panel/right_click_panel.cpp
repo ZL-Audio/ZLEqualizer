@@ -156,14 +156,7 @@ namespace zlpanel {
             juce::ValueTree filter{juce::Identifier{"filter" + std::to_string(i)}};
             tree.addChild(filter, i, nullptr);
             i += 1;
-            const auto band_s = std::to_string(band);
-
-            for (auto& para_ID : band_helper::kBandTransferParamIDs) {
-                const auto* para = p_ref_.parameters_.getParameter(para_ID + band_s);
-                filter.setProperty(para_ID,
-                                   para->getCurrentValueAsText(),
-                                   nullptr);
-            }
+            band_helper::writeBandToValueTree(p_ref_, band, filter);
         }
 
         juce::SystemClipboard::copyTextToClipboard(tree.toXmlString());

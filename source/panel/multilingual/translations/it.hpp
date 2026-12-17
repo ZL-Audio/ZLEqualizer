@@ -37,7 +37,7 @@ namespace zlpanel::multilingual::it {
         "Attiva/disattiva il bypass dell'elaborazione dinamica per questa banda.",
         "Attiva/disattiva l'apprendimento automatico della soglia dinamica. Disattivandolo imposta automaticamente Soglia e Ginocchio (Knee).",
         "Attiva/disattiva la modalità a soglia relativa per l'elaborazione dinamica.",
-        "Attiva/disattiva lo scambio dei canali stereo della side-chain.",
+        "Seleziona i canali della side-chain che attivano questa banda, indipendentemente dal filtro principale.",
         "Regola la soglia dell'elaborazione dinamica.",
         "Regola l'ampiezza del ginocchio (Knee) dell'elaborazione dinamica.",
         "Regola il tempo di attacco dell'elaborazione dinamica. È approssimativamente il tempo impiegato dal guadagno per passare dal valore di base a quello target.",

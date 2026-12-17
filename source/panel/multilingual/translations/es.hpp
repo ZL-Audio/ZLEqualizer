@@ -34,7 +34,7 @@ namespace zlpanel::multilingual::es {
         "Activa/desactiva el bypass del procesamiento dinámico para esta banda.",
         "Activa/desactiva el aprendizaje automático del umbral dinámico. Al desactivarlo se ajustan automáticamente el umbral y el codo (Knee).",
         "Activa/desactiva el modo de umbral relativo para el procesamiento dinámico.",
-        "Activa/desactiva el intercambio de los canales estéreo del side-chain.",
+        "Selecciona los canales del side-chain que activan esta banda, independientemente del filtro principal.",
         "Ajusta el umbral del procesamiento dinámico.",
         "Ajusta la anchura del codo (Knee) del procesamiento dinámico.",
         "Ajusta el tiempo de ataque del procesamiento dinámico. Es aproximadamente el tiempo que tarda la ganancia en pasar de la base al objetivo.",

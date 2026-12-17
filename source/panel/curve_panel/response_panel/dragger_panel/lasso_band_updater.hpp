@@ -39,7 +39,7 @@ namespace zlpanel {
         static constexpr std::array kSyncIDs{
             zlp::PFilterStatus::kID,
             zlp::POrder::kID, zlp::PLRMode::kID,
-            zlp::PDynamicBypass::kID,
+            zlp::PDynamicBypass::kID, zlp::PSideLRMode::kID,
             zlp::PKneeW::kID
         };
 
@@ -66,6 +66,7 @@ namespace zlpanel {
         zlgui::UIState& base_;
         juce::SelectedItemSet<size_t>& items_set_;
         size_t previous_band_{zlp::kBandNum};
+        const std::atomic<float>* dynamic_on_{nullptr};
 
         template <bool add>
         void listenerAddRemove(size_t band);

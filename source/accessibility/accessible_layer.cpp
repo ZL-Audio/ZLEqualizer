@@ -450,11 +450,7 @@ namespace zlaccessibility {
         juce::ValueTree tree{"filter_info"};
         juce::ValueTree filter{juce::Identifier{"filter0"}};
         tree.addChild(filter, 0, nullptr);
-        const auto band_s = std::to_string(band);
-        for (const auto& para_id : zlpanel::band_helper::kBandTransferParamIDs) {
-            const auto* para = p_ref_.parameters_.getParameter(para_id + band_s);
-            filter.setProperty(para_id, para->getCurrentValueAsText(), nullptr);
-        }
+        zlpanel::band_helper::writeBandToValueTree(p_ref_, band, filter);
         juce::SystemClipboard::copyTextToClipboard(tree.toXmlString());
         announce("Copied Band " + juce::String(band));
     }

@@ -29,7 +29,7 @@ namespace zlp {
         static constexpr std::array kIDs{
             PDynamicON::kID, PDynamicBypass::kID,
             PDynamicLearn::kID, PDynamicRelative::kID,
-            PSideSwap::kID,
+            PSideLRMode::kID,
             PThreshold::kID, PKneeW::kID, PAttack::kID, PRelease::kID,
             PDynamicRMSLength::kID, PDynamicRMSMix::kID, PDynamicSmooth::kID
         };

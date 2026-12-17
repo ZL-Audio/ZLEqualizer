@@ -34,7 +34,7 @@ namespace zlpanel::multilingual::de {
         "Aktiviert/deaktiviert den Bypass der Dynamikbearbeitung für dieses Band.",
         "Aktiviert/deaktiviert das dynamische Threshold-Lernen. Beim Deaktivieren werden Threshold und Knee automatisch gesetzt.",
         "Aktiviert/deaktiviert den relativen Schwellenwertmodus für die Dynamikbearbeitung.",
-        "Aktiviert/deaktiviert das Vertauschen der Stereo-Kanäle in der Side-Chain.",
+        "Wählt unabhängig vom Hauptfilter die Side-Chain-Kanäle aus, die dieses Band steuern.",
         "Regelt den Schwellenwert (Threshold) der Dynamikbearbeitung.",
         "Regelt die Kniebreite (Knee) der Dynamikbearbeitung.",
         "Regelt die Attack-Zeit der Dynamikbearbeitung. Entspricht grob der Zeit, in der die Verstärkung vom Grundwert zum Zielwert wechselt.",

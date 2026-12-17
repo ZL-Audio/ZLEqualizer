@@ -50,6 +50,7 @@ namespace zlpanel {
         }
         previous_band_ = base_.getSelectedBand();
         if (previous_band_ < zlp::kBandNum) {
+            dynamic_on_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicON::kID + std::to_string(previous_band_));
             listenerAddRemove<true>(previous_band_);
         }
     }
@@ -117,6 +118,10 @@ namespace zlpanel {
     }
 
     void LassoBandUpdater::parameterChanged(const juce::String& parameter_ID, float) {
+        // keep the mode copied by the dynamics button local to the selected band
+        if (parameter_ID.startsWith(zlp::PSideLRMode::kID) && dynamic_on_->load(std::memory_order_relaxed) < .5f) {
+            return;
+        }
         for (size_t i = 0; i < kScaleIDs.size(); ++i) {
             if (parameter_ID.startsWith(kScaleIDs[i])) {
                 to_update_scale_[i].signal();

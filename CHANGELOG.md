@@ -8,6 +8,10 @@ LICENSE and CODE are available at [https://github.com/ZL-Audio/ZLEqualizer](http
 
 BREAKING CHANGES
 
+- replace `Side Swap` with an independent side-chain channel selector for each dynamic band
+  - each time you enable dynamics with the button, the side-chain copies the main band's current stereo mode
+  - older sessions, presets and copied bands default to `Stereo` for the side-chain
+  - automation targeting `Side Swap` must be remapped to `Side Stereo Mode`
 - adjust the de-cramping algorithms to make it match analog prototype better
   - most filter structures will change slightly; `Parallel` changes significantly
 - improve `Flat Tilt` accuracy to make it match the straight line better

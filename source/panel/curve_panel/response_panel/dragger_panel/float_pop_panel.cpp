@@ -65,20 +65,8 @@ namespace zlpanel {
                 juce::Drawable::createFromImageData(BinaryData::flatgain_svg, BinaryData::flatgain_svgSize));
             return icons;
         }(), base.gui, tooltip_helper.getToolTipText(multilingual::kBandType), {}),
-        lr_box_([]() -> std::vector<std::unique_ptr<juce::Drawable>> {
-            std::vector<std::unique_ptr<juce::Drawable>> icons;
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::stereo_svg, BinaryData::stereo_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::left_svg, BinaryData::left_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::right_svg, BinaryData::right_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::mid_svg, BinaryData::mid_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::side_svg, BinaryData::side_svgSize));
-            return icons;
-        }(), base.gui, tooltip_helper.getToolTipText(multilingual::kBandStereoMode), {}),
+        lr_box_(combobox_helper::makeStereoIcons(), base.gui,
+                tooltip_helper.getToolTipText(multilingual::kBandStereoMode)),
         freq_slider_("", base.gui, tooltip_helper.getToolTipText(multilingual::kBandFreq)) {
         control_background_.setBufferedToImage(true);
         addAndMakeVisible(control_background_);
@@ -139,15 +127,12 @@ namespace zlpanel {
             *ftype_menu = std::move(aligned_menu);
         }
 
-        const auto popup_option1 = juce::PopupMenu::Options().withPreferredPopupDirection(
+        const auto popup_option = juce::PopupMenu::Options().withPreferredPopupDirection(
             juce::PopupMenu::Options::PopupDirection::upwards);
-        ftype_box_.getLAF().setOption(popup_option1);
+        ftype_box_.getLAF().setOption(popup_option);
         addAndMakeVisible(ftype_box_);
 
-        const auto popup_option2 = juce::PopupMenu::Options().withPreferredPopupDirection(
-            juce::PopupMenu::Options::PopupDirection::upwards).withMinimumNumColumns(5);
-        lr_box_.setScrollEnabled(true);
-        lr_box_.getLAF().setOption(popup_option2);
+        combobox_helper::setupBandStereoBox(lr_box_);
         addAndMakeVisible(lr_box_);
 
         freq_slider_.setFontScale(1.25f);
@@ -175,18 +160,11 @@ namespace zlpanel {
 
         auto top_bound = bound.removeFromTop(button_size);
         bypass_button_.setBounds(top_bound.removeFromLeft(button_size));
+        const auto box_inset = bypass_button_.getButton().getEdgeIndent() / 2;
         top_bound.removeFromLeft(padding);
-        {
-            auto t_bound = top_bound.removeFromLeft(button_size);
-            t_bound = t_bound.reduced(solo_button_.getButton().getEdgeIndent() / 2);
-            ftype_box_.setBounds(t_bound);
-        }
+        ftype_box_.setBounds(top_bound.removeFromLeft(button_size).reduced(box_inset));
         top_bound.removeFromLeft(padding);
-        {
-            auto t_bound = top_bound.removeFromLeft(button_size);
-            t_bound = t_bound.reduced(solo_button_.getButton().getEdgeIndent() / 2);
-            lr_box_.setBounds(t_bound);
-        }
+        lr_box_.setBounds(top_bound.removeFromLeft(button_size).reduced(box_inset));
 
         auto bottom_bound = bound.removeFromBottom(button_size);
         solo_button_.setBounds(bottom_bound.removeFromLeft(button_size));

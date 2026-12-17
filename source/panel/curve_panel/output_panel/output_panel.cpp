@@ -46,20 +46,8 @@ namespace zlpanel {
                       true, tooltip_helper.getToolTipText(multilingual::kPhaseFlip)),
         phase_attach_(phase_button_.getButton(), p.parameters_,
                       zlp::PPhaseFlip::kID, updater_),
-        stereo_box_([]() -> std::vector<std::unique_ptr<juce::Drawable>> {
-            std::vector<std::unique_ptr<juce::Drawable>> icons;
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::stereo_svg, BinaryData::stereo_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::left_svg, BinaryData::left_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::right_svg, BinaryData::right_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::mid_svg, BinaryData::mid_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::side_svg, BinaryData::side_svgSize));
-            return icons;
-        }(), base.gui, tooltip_helper.getToolTipText(multilingual::kBandStereoMode),
+        stereo_box_(combobox_helper::makeStereoIcons(), base.gui,
+                    tooltip_helper.getToolTipText(multilingual::kBandStereoMode),
                     {"Stereo", "Left", "Right", "Mid", "Side"}),
         stereo_attach_(stereo_box_.getBox(), p.parameters_,
                        zlp::POutputStereo::kID, updater_),

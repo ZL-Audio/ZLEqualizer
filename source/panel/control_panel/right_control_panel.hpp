@@ -61,10 +61,10 @@ namespace zlpanel {
         zlgui::button::ClickButton relative_button_;
         std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> relative_attachment_;
 
-        zlgui::button::ClickButton swap_button_;
-        std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> swap_attachment_;
-
         zlgui::button::ClickButton extra_button_;
+
+        zlgui::combobox::CompactCombobox side_lr_box_;
+        std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> side_lr_attachment_;
 
         zlgui::button::ClickButton link_button_;
         std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> link_attachment_;

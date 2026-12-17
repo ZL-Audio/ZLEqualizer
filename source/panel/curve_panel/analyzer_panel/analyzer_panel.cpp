@@ -53,20 +53,8 @@ namespace zlpanel {
                        true, tooltip_helper.getToolTipText(multilingual::kFFTFreeze)),
         freeze_attach_(freeze_button_.getButton(), p.parameters_NA_,
                        zlstate::PFFTFreezeON::kID, updater_),
-        lr_box_([]() -> std::vector<std::unique_ptr<juce::Drawable>> {
-            std::vector<std::unique_ptr<juce::Drawable>> icons;
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::stereo_svg, BinaryData::stereo_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::left_svg, BinaryData::left_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::right_svg, BinaryData::right_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::mid_svg, BinaryData::mid_svgSize));
-            icons.emplace_back(
-                juce::Drawable::createFromImageData(BinaryData::side_svg, BinaryData::side_svgSize));
-            return icons;
-        }(), base.gui, tooltip_helper.getToolTipText(multilingual::kFFTStereo), {}),
+        lr_box_(combobox_helper::makeStereoIcons(), base.gui,
+                tooltip_helper.getToolTipText(multilingual::kFFTStereo)),
         lr_attachment_(lr_box_.getBox(), p.parameters_NA_,
                        zlstate::PFFTStereo::kID, updater_),
         collision_button_(base.gui,

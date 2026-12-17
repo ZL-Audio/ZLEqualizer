@@ -27,12 +27,11 @@ namespace zlpanel {
         relative_button_(base.gui,
                          juce::Drawable::createFromImageData(BinaryData::circle_r_svg, BinaryData::circle_r_svgSize),
                          true, tooltip_helper.getToolTipText(multilingual::kBandDynamicRelative)),
-        swap_button_(base.gui,
-                     juce::Drawable::createFromImageData(BinaryData::shuffle_svg, BinaryData::shuffle_svgSize),
-                     true, tooltip_helper.getToolTipText(multilingual::kBandSideSwap)),
         extra_button_(base.gui,
                       juce::Drawable::createFromImageData(BinaryData::up_arrow_svg, BinaryData::up_arrow_svgSize),
                       true, tooltip_helper.getToolTipText(multilingual::kBandDynamicExtra)),
+        side_lr_box_(combobox_helper::makeStereoIcons(), base.gui,
+                     tooltip_helper.getToolTipText(multilingual::kBandSideStereoMode)),
         link_button_(base.gui,
                      juce::Drawable::createFromImageData(BinaryData::link_svg, BinaryData::link_svgSize),
                      true, tooltip_helper.getToolTipText(multilingual::kBandDynamicSideLink)),
@@ -75,9 +74,6 @@ namespace zlpanel {
         relative_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(relative_button_);
 
-        swap_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
-        addAndMakeVisible(swap_button_);
-
         extra_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(extra_button_);
         extra_button_.getButton().onClick = [this]() {
@@ -87,6 +83,9 @@ namespace zlpanel {
                 base_.setPanelProperty(zlgui::PanelSettingIdx::kDynamicExtraPanel, extra_visible ? 0.0 : 1.0);
             }
         };
+
+        combobox_helper::setupBandStereoBox(side_lr_box_);
+        addAndMakeVisible(side_lr_box_);
 
         link_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(link_button_);
@@ -183,9 +182,10 @@ namespace zlpanel {
         top_bound.removeFromLeft(w_padding);
         relative_button_.setBounds(top_bound.removeFromLeft(button_height));
         top_bound.removeFromLeft(w_padding);
-        swap_button_.setBounds(top_bound.removeFromLeft(button_height));
-        top_bound.removeFromLeft(w_padding);
         extra_button_.setBounds(top_bound.removeFromLeft(button_height));
+        top_bound.removeFromLeft(w_padding);
+        const auto box_inset = bypass_button_.getButton().getEdgeIndent() / 2;
+        side_lr_box_.setBounds(top_bound.removeFromLeft(button_height).reduced(box_inset));
         top_bound.removeFromLeft(2 * slider_width + 2 * padding - 5 * button_height - 4 * w_padding);
         link_button_.setBounds(top_bound.removeFromLeft(button_height));
         top_bound.removeFromLeft(padding);
@@ -258,8 +258,9 @@ namespace zlpanel {
                 juce::dontSendNotification);
             relative_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
                 relative_button_.getButton(), p_ref_.parameters_, zlp::PDynamicRelative::kID + band_s, updater_);
-            swap_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
-                swap_button_.getButton(), p_ref_.parameters_, zlp::PSideSwap::kID + band_s, updater_);
+            side_lr_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
+                side_lr_box_.getBox(), p_ref_.parameters_, zlp::PSideLRMode::kID + band_s, updater_);
+            side_lr_box_.setComponentID(zlp::PSideLRMode::kID + band_s);
             link_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
                 link_button_.getButton(), p_ref_.parameters_, zlp::PSideLink::kID + band_s, updater_);
             ftype_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PSideFilterType::kID + band_s);
@@ -295,7 +296,9 @@ namespace zlpanel {
             bypass_attachment_.reset();
             auto_attachment_.reset();
             relative_attachment_.reset();
-            swap_attachment_.reset();
+            side_lr_attachment_.reset();
+            side_lr_box_.setComponentID({});
+            link_attachment_.reset();
             ftype_ptr_ = nullptr;
             slope_ptr_ = nullptr;
             ftype_attachment_.reset();

@@ -31,7 +31,7 @@ namespace zlpanel::multilingual {
         kBandDynamicBypass,
         kBandDynamicAuto,
         kBandDynamicRelative,
-        kBandSideSwap,
+        kBandSideStereoMode,
         kBandDynamicThreshold,
         kBandDynamicKnee,
         kBandDynamicAttack,

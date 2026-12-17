@@ -181,6 +181,7 @@ namespace zlp {
         c_active_fir_ = nullptr;
         c_res_designers_ = nullptr;
 
+        side_ms_buffer_.prepare(max_num_samples);
         side_buffer_.prepare(max_num_samples);
         parallel_dry_.prepare(max_num_samples);
         parallel_scratch_.prepare(max_num_samples);
@@ -296,14 +297,12 @@ namespace zlp {
         if (to_update_dynamic_.check()) {
             prepareDynamics();
         }
-        if (to_update_lrms_.check()) {
+        const bool update_lrms = to_update_lrms_.check();
+        prepareFilters(previous_structure != c_filter_structure_, update_lrms);
+        if (update_lrms) {
             prepareLRMS();
             to_update_correction_indices_ = true;
-            if (c_sgc_on_) {
-                updateSGC();
-            }
         }
-        prepareFilters(previous_structure != c_filter_structure_);
         if (c_correction_enabled_) {
             if (to_update_correction_indices_) {
                 prepareCorrectionIndices();
@@ -407,12 +406,15 @@ namespace zlp {
         side_para.gain = 0.0;
     }
 
-    void Controller::prepareFilters(const bool structure_changed) {
+    void Controller::prepareFilters(const bool structure_changed, const bool update_lrms) {
         // update not-off filters
-        bool to_update_sgc{false};
+        bool to_update_sgc = update_lrms && c_sgc_on_;
         for (const size_t& i : not_off_total_) {
             const bool reset = to_reset_band_[i].check();
-            const bool reset_main = reset || structure_changed;
+            const auto lrms = update_lrms ? lrms_[i].load(std::memory_order::relaxed) : c_lrms_[i];
+            const bool main_mode_changed = c_lrms_[i] != lrms;
+            c_lrms_[i] = lrms;
+            const bool reset_main = reset || structure_changed || main_mode_changed;
             if (empty_update_flags_[i].check() || reset_main) {
                 const auto filter_type = filter_paras_[i].filter_type;
                 updateFilterParameters(i);
@@ -469,9 +471,9 @@ namespace zlp {
             }
             if (reset) {
                 resetDetector(i);
-                if (c_solo_.matches(i)) {
-                    solo_filter_.reset();
-                }
+            }
+            if ((reset || main_mode_changed) && c_solo_.matches(i) && !c_solo_.side) {
+                solo_filter_.reset();
             }
             if (c_dynamic_on_[i] && (side_empty_update_flags_[i].check() || reset)) {
                 updateSideFilterParameters(i);
@@ -497,12 +499,7 @@ namespace zlp {
             v.clear();
         }
         for (const size_t& i : not_off_total_) {
-            const auto lr = lrms_[i].load(std::memory_order::relaxed);
-            if (c_lrms_[i] != lr) {
-                to_reset_band_[i].signal();
-            }
-            c_lrms_[i] = lr;
-            not_off_indices_[static_cast<size_t>(lr)].emplace_back(i);
+            not_off_indices_[static_cast<size_t>(c_lrms_[i])].emplace_back(i);
         }
         is_lr_on_ = !not_off_indices_[1].empty() || !not_off_indices_[2].empty();
         is_ms_on_ = !not_off_indices_[3].empty() || !not_off_indices_[4].empty();
@@ -661,15 +658,19 @@ namespace zlp {
     }
 
     void Controller::prepareDynamicParameters() {
+        is_side_ms_on_ = false;
         for (const size_t& i : not_off_total_) {
-            auto& params = dynamic_parameters_[i];
-            if (!params.on) {
+            if (!c_dynamic_on_[i]) {
                 continue;
             }
-            const bool swap = c_lrms_[i] != FilterStereo::kStereo && params.swap.load(std::memory_order::relaxed);
-            if (c_dynamic_swap_[i] != swap) {
-                c_dynamic_swap_[i] = swap;
+            auto& params = dynamic_parameters_[i];
+            const auto side_lrms = params.side_lrms.load(std::memory_order::relaxed);
+            if (c_side_lrms_[i] != side_lrms) {
+                c_side_lrms_[i] = side_lrms;
                 resetDetector(i);
+            }
+            if (side_lrms == kMid || side_lrms == kSide) {
+                is_side_ms_on_ = true;
             }
             if (params.threshold_update.check()) {
                 if (params.reset_learn.check()) {
@@ -769,60 +770,24 @@ namespace zlp {
         // ignore unavailable solo requests until the editor clears them
         const auto solo_on = c_solo_.on && c_filter_status_[c_solo_.idx] != kOff
             && (!c_solo_.side || c_dynamic_on_[c_solo_.idx]);
-        // copy solo buffer
+        // process main solo here and capture side solo after the side filter
         auto& solo = solo_buffer_.channels;
-        if (solo_on) {
-            if (c_solo_.side || !c_dynamic_on_[c_solo_.idx]) {
-                std::memset(solo[0], 0, num_samples * sizeof(double));
-                std::memset(solo[1], 0, num_samples * sizeof(double));
+        if (solo_on && !c_solo_.side) {
+            const auto mode = c_lrms_[c_solo_.idx];
+            if (mode != kRight) {
+                zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
             }
-            switch (c_lrms_[c_solo_.idx]) {
-            case FilterStereo::kStereo: {
-                if (!c_solo_.side) {
-                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
-                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
-                    solo_filter_.process(solo, num_samples);
-                }
-                break;
+            if (mode != kLeft) {
+                zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
             }
-            case FilterStereo::kLeft: {
-                std::memset(solo[1], 0, num_samples * sizeof(double));
-                if (!c_solo_.side) {
-                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
-                    solo_filter_.process({&solo[0], 1}, num_samples);
-                }
-                break;
+            if (mode == kMid || mode == kSide) {
+                zldsp::splitter::InplaceMSSplitter<double>::split(solo[0], solo[1], num_samples);
             }
-            case FilterStereo::kRight: {
-                std::memset(solo[0], 0, num_samples * sizeof(double));
-                if (!c_solo_.side) {
-                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
-                    solo_filter_.process({&solo[1], 1}, num_samples);
-                }
-                break;
-            }
-            case FilterStereo::kMid: {
-                if (!c_solo_.side) {
-                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
-                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
-                    zldsp::splitter::InplaceMSSplitter<double>::split(
-                        solo[0], solo[1], num_samples);
-                    solo_filter_.process({&solo[0], 1}, num_samples);
-                }
-                std::memset(solo[1], 0, num_samples * sizeof(double));
-                break;
-            }
-            case FilterStereo::kSide: {
-                if (!c_solo_.side) {
-                    zldsp::vector::copy(solo[0], main_pointers[0], num_samples);
-                    zldsp::vector::copy(solo[1], main_pointers[1], num_samples);
-                    zldsp::splitter::InplaceMSSplitter<double>::split(
-                        solo[0], solo[1], num_samples);
-                    solo_filter_.process({&solo[1], 1}, num_samples);
-                }
-                std::memset(solo[0], 0, num_samples * sizeof(double));
-                break;
-            }
+            if (mode == kStereo) {
+                solo_filter_.process(solo, num_samples);
+            } else {
+                const size_t chan = mode == kLeft || mode == kMid ? 0 : 1;
+                solo_filter_.process({&solo[chan], 1}, num_samples);
             }
         }
         if (c_loudness_matcher_on_) {
@@ -835,23 +800,34 @@ namespace zlp {
             }
             pre_square_sum_ /= static_cast<double>(num_samples);
         }
+        // keep the L/R input for the analyzer and reuse M/S across bands and passes
+        auto& side_ms = side_ms_buffer_.channels;
+        if (is_side_ms_on_) {
+            zldsp::vector::copy(side_ms[0], side_pointers[0], num_samples);
+            zldsp::vector::copy(side_ms[1], side_pointers[1], num_samples);
+            zldsp::splitter::InplaceMSSplitter<double>::split(side_ms[0], side_ms[1], num_samples);
+        }
+        const SideInputs side_inputs{
+            side_pointers, std::span{&side_pointers[0], 1}, std::span{&side_pointers[1], 1},
+            std::span{&side_ms[0], 1}, std::span{&side_ms[1], 1}
+        };
         switch (c_filter_structure_) {
         case kMinimum:
         case kMatched:
         case kMixed:
         case kZero: {
-            processDynamic(tdf_filters_, main_pointers, side_pointers, num_samples);
+            processDynamic(tdf_filters_, main_pointers, side_inputs, num_samples);
             break;
         }
         case kSVF: {
-            processDynamic(svf_filters_, main_pointers, side_pointers, num_samples);
+            processDynamic(svf_filters_, main_pointers, side_inputs, num_samples);
             break;
         }
         case kParallel: {
             processDynamic<std::array<zldsp::filter::DynamicParallel<double, kFilterSize>, kBandNum>, true, true>(
-                parallel_filters_, main_pointers, side_pointers, num_samples);
+                parallel_filters_, main_pointers, side_inputs, num_samples);
             processDynamic<std::array<zldsp::filter::DynamicParallel<double, kFilterSize>, kBandNum>, true, false>(
-                parallel_filters_, main_pointers, side_pointers, num_samples);
+                parallel_filters_, main_pointers, side_inputs, num_samples);
             break;
         }
         }
@@ -900,18 +876,13 @@ namespace zlp {
         }
 
         if (solo_on) {
-            switch (c_lrms_[c_solo_.idx]) {
-            case FilterStereo::kStereo:
-            case FilterStereo::kLeft:
-            case FilterStereo::kRight: {
-                break;
+            const auto mode = c_solo_.side ? c_side_lrms_[c_solo_.idx] : c_lrms_[c_solo_.idx];
+            if (mode != kStereo) {
+                const size_t unused = mode == kLeft || mode == kMid ? 1 : 0;
+                std::memset(solo[unused], 0, num_samples * sizeof(double));
             }
-            case FilterStereo::kMid:
-            case FilterStereo::kSide: {
-                zldsp::splitter::InplaceMSSplitter<double>::combine(
-                    solo[0], solo[1], num_samples);
-                break;
-            }
+            if (mode == kMid || mode == kSide) {
+                zldsp::splitter::InplaceMSSplitter<double>::combine(solo[0], solo[1], num_samples);
             }
             if constexpr (!bypass) {
                 solo_gain_.process(solo, num_samples);
@@ -985,7 +956,7 @@ namespace zlp {
 
     template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>
     void Controller::processDynamic(DynamicFilterArrayType& dynamic_filters, std::array<double*, 2> main_pointers,
-                                    std::array<double*, 2> side_pointers, const size_t num_samples) {
+                                    const SideInputs& side_inputs, const size_t num_samples) {
         std::array<double*, 2> dry_pointers = main_pointers;
         if constexpr (should_check_parallel && should_be_parallel) {
             dry_pointers = parallel_dry_.channels;
@@ -993,31 +964,25 @@ namespace zlp {
             zldsp::vector::copy(dry_pointers[1], main_pointers[1], num_samples);
         }
         processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-            dynamic_filters, 0, dry_pointers, main_pointers, side_pointers, side_pointers, num_samples);
+            dynamic_filters, 0, dry_pointers, main_pointers, side_inputs, num_samples);
         if (is_lr_on_) {
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 1, {&dry_pointers[0], 1}, {&main_pointers[0], 1},
-                {&side_pointers[0], 1}, {&side_pointers[1], 1}, num_samples);
+                dynamic_filters, 1, {&dry_pointers[0], 1}, {&main_pointers[0], 1}, side_inputs, num_samples);
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 2, {&dry_pointers[1], 1}, {&main_pointers[1], 1},
-                {&side_pointers[1], 1}, {&side_pointers[0], 1}, num_samples);
+                dynamic_filters, 2, {&dry_pointers[1], 1}, {&main_pointers[1], 1}, side_inputs, num_samples);
         }
         if (is_ms_on_) {
             if constexpr (should_check_parallel && should_be_parallel) {
                 zldsp::splitter::InplaceMSSplitter<double>::split(dry_pointers[0], dry_pointers[1], num_samples);
             }
             zldsp::splitter::InplaceMSSplitter<double>::split(main_pointers[0], main_pointers[1], num_samples);
-            zldsp::splitter::InplaceMSSplitter<double>::split(side_pointers[0], side_pointers[1], num_samples);
 
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 3, {&dry_pointers[0], 1}, {&main_pointers[0], 1},
-                {&side_pointers[0], 1}, {&side_pointers[1], 1}, num_samples);
+                dynamic_filters, 3, {&dry_pointers[0], 1}, {&main_pointers[0], 1}, side_inputs, num_samples);
             processOneChannelDynamic<DynamicFilterArrayType, should_check_parallel, should_be_parallel>(
-                dynamic_filters, 4, {&dry_pointers[1], 1}, {&main_pointers[1], 1},
-                {&side_pointers[1], 1}, {&side_pointers[0], 1}, num_samples);
+                dynamic_filters, 4, {&dry_pointers[1], 1}, {&main_pointers[1], 1}, side_inputs, num_samples);
 
             zldsp::splitter::InplaceMSSplitter<double>::combine(main_pointers[0], main_pointers[1], num_samples);
-            zldsp::splitter::InplaceMSSplitter<double>::combine(side_pointers[0], side_pointers[1], num_samples);
         }
     }
 
@@ -1025,8 +990,7 @@ namespace zlp {
     void Controller::processOneChannelDynamic(DynamicFilterArrayType& dynamic_filters, const size_t lrms_idx,
                                               const std::span<double*> dry_pointers,
                                               const std::span<double*> main_pointers,
-                                              const std::span<double*> side_pointers1,
-                                              const std::span<double*> side_pointers2, const size_t num_samples) {
+                                              const SideInputs& side_inputs, const size_t num_samples) {
         constexpr bool kIsParallel = should_check_parallel && should_be_parallel;
         for (const size_t& i : not_off_indices_[lrms_idx]) {
             if constexpr (should_check_parallel) {
@@ -1036,39 +1000,34 @@ namespace zlp {
                     continue;
                 }
             }
+            const auto side_pointers = side_inputs[c_side_lrms_[i]];
             if (c_filter_status_[i] == kBypass) {
                 if (c_dynamic_on_[i]) {
                     const auto& params = dynamic_parameters_[i];
-                    const auto swap = c_dynamic_swap_[i];
                     if (params.bypass.load(std::memory_order::relaxed)) {
                         processOneBandDynamic<true, true, true, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers,
-                            swap ? side_pointers2 : side_pointers1, num_samples);
+                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
                     } else {
                         processOneBandDynamic<true, true, false, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers,
-                            swap ? side_pointers2 : side_pointers1, num_samples);
+                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
                     }
                 } else {
                     processOneBandDynamic<true, false, false, kIsParallel>(
-                        dynamic_filters, i, dry_pointers, main_pointers, side_pointers1, num_samples);
+                        dynamic_filters, i, dry_pointers, main_pointers, {}, num_samples);
                 }
             } else {
                 if (c_dynamic_on_[i]) {
                     const auto& params = dynamic_parameters_[i];
-                    const auto swap = c_dynamic_swap_[i];
                     if (params.bypass.load(std::memory_order::relaxed)) {
                         processOneBandDynamic<false, true, true, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers,
-                            swap ? side_pointers2 : side_pointers1, num_samples);
+                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
                     } else {
                         processOneBandDynamic<false, true, false, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers,
-                            swap ? side_pointers2 : side_pointers1, num_samples);
+                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
                     }
                 } else {
                     processOneBandDynamic<false, false, false, kIsParallel>(
-                        dynamic_filters, i, dry_pointers, main_pointers, side_pointers1, num_samples);
+                        dynamic_filters, i, dry_pointers, main_pointers, {}, num_samples);
                 }
             }
         }
@@ -1180,22 +1139,13 @@ namespace zlp {
             // copy side buffer to solo buffer if needed
             if (c_solo_.matches(i) && c_solo_.side) {
                 auto& solo = solo_buffer_.channels;
-                switch (c_lrms_[i]) {
-                case FilterStereo::kStereo: {
+                const auto mode = c_side_lrms_[i];
+                if (mode == kStereo) {
                     zldsp::vector::copy(solo[0], side_copy[0], num_samples);
                     zldsp::vector::copy(solo[1], side_copy[1], num_samples);
-                    break;
-                }
-                case FilterStereo::kLeft:
-                case FilterStereo::kMid: {
-                    zldsp::vector::copy(solo[0], side_copy[0], num_samples);
-                    break;
-                }
-                case FilterStereo::kRight:
-                case FilterStereo::kSide: {
-                    zldsp::vector::copy(solo[1], side_copy[0], num_samples);
-                    break;
-                }
+                } else {
+                    const size_t chan = mode == kLeft || mode == kMid ? 0 : 1;
+                    zldsp::vector::copy(solo[chan], side_copy[0], num_samples);
                 }
             }
             if (c_dynamic_th_learn_[i]) {

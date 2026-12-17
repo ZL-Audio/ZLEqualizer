@@ -34,7 +34,7 @@ namespace zlpanel::multilingual::en {
         "Toggles dynamic processing bypass for this band.",
         "Toggles dynamic threshold learning. Disabling it sets Threshold and Knee automatically.",
         "Toggles relative threshold mode for dynamic processing.",
-        "Toggles swapping of the side-chain stereo channels.",
+        "Selects which side-chain channels trigger this band, independently of the main filter.",
         "Adjusts the dynamic processing threshold.",
         "Adjusts the dynamic processing knee width.",
         "Adjusts the dynamic processing attack time. Roughly the time for gain to move from base to target.",

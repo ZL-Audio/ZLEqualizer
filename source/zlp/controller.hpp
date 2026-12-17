@@ -138,8 +138,8 @@ namespace zlp {
             to_update_.signal();
         }
 
-        void setDynamicSwap(const size_t idx, const bool is_swap) {
-            dynamic_parameters_[idx].swap.store(is_swap, std::memory_order::relaxed);
+        void setSideLRMS(const size_t idx, const FilterStereo stereo) {
+            dynamic_parameters_[idx].side_lrms.store(stereo, std::memory_order::relaxed);
             to_update_.signal();
         }
 
@@ -422,7 +422,8 @@ namespace zlp {
         };
 
         StereoBuffer parallel_dry_{}, parallel_scratch_{};
-        StereoBuffer side_buffer_{}, pre_main_buffer_{}, solo_buffer_{};
+        StereoBuffer side_ms_buffer_{}, side_buffer_{}, pre_main_buffer_{}, solo_buffer_{};
+        using SideInputs = std::array<std::span<double*>, 5>;
         // side-chain filters
         std::array<zldsp::filter::TDF<double, kFilterSize / 2>, kBandNum> side_filters_{};
         // corrections
@@ -523,7 +524,8 @@ namespace zlp {
 
         // dynamic parameters shared with the audio thread
         struct DynamicParameters {
-            std::atomic<bool> on{}, bypass{}, swap{};
+            std::atomic<bool> on{}, bypass{};
+            std::atomic<FilterStereo> side_lrms{FilterStereo::kStereo};
             std::atomic<bool> relative{}, learn{};
             std::atomic<double> threshold{}, knee{};
             zlchore::thread::Notifier threshold_update{}, reset_learn{};
@@ -538,7 +540,8 @@ namespace zlp {
         zlchore::thread::Notifier to_update_dynamic_{false};
         // audio-thread cached dynamic settings
         std::array<bool, kBandNum> c_dynamic_on_{};
-        std::array<bool, kBandNum> c_dynamic_swap_{};
+        std::array<FilterStereo, kBandNum> c_side_lrms_{};
+        bool is_side_ms_on_{false};
         std::array<bool, kBandNum> c_dynamic_th_relative_{};
         std::array<bool, kBandNum> c_dynamic_th_learn_{};
         std::array<double, kBandNum> c_dynamic_threshold_{};
@@ -666,7 +669,7 @@ namespace zlp {
 
         void updateSideFilterParameters(size_t i);
 
-        void prepareFilters(bool structure_changed);
+        void prepareFilters(bool structure_changed, bool update_lrms);
 
         void prepareCorrectionIndices();
 
@@ -689,7 +692,7 @@ namespace zlp {
         template <typename DynamicFilterArrayType, bool should_check_parallel = false, bool should_be_parallel = false>
         void processDynamic(DynamicFilterArrayType& dynamic_filters,
                             std::array<double*, 2> main_pointers,
-                            std::array<double*, 2> side_pointers,
+                            const SideInputs& side_inputs,
                             size_t num_samples);
 
         template <typename DynamicFilterArrayType, bool should_check_parallel, bool should_be_parallel>
@@ -697,8 +700,7 @@ namespace zlp {
                                       size_t lrms_idx,
                                       std::span<double*> dry_pointers,
                                       std::span<double*> main_pointers,
-                                      std::span<double*> side_pointers1,
-                                      std::span<double*> side_pointers2,
+                                      const SideInputs& side_inputs,
                                       size_t num_samples);
 
         template <bool bypass = false, bool dynamic_on = false, bool dynamic_bypass = false,

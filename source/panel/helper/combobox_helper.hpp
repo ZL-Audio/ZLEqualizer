@@ -10,11 +10,36 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
+#include <vector>
 
-#include "../../gui/combobox/compact_combobox/compact_combobox_look_and_feel.hpp"
+#include "BinaryData.h"
+#include "../../gui/combobox/compact_combobox/compact_combobox.hpp"
 #include "../../state/state_definitions.hpp"
 
 namespace zlpanel::combobox_helper {
+    [[nodiscard]] inline std::vector<std::unique_ptr<juce::Drawable>> makeStereoIcons() {
+        std::vector<std::unique_ptr<juce::Drawable>> icons;
+        icons.emplace_back(
+            juce::Drawable::createFromImageData(BinaryData::stereo_svg, BinaryData::stereo_svgSize));
+        icons.emplace_back(
+            juce::Drawable::createFromImageData(BinaryData::left_svg, BinaryData::left_svgSize));
+        icons.emplace_back(
+            juce::Drawable::createFromImageData(BinaryData::right_svg, BinaryData::right_svgSize));
+        icons.emplace_back(
+            juce::Drawable::createFromImageData(BinaryData::mid_svg, BinaryData::mid_svgSize));
+        icons.emplace_back(
+            juce::Drawable::createFromImageData(BinaryData::side_svg, BinaryData::side_svgSize));
+        return icons;
+    }
+
+    inline void setupBandStereoBox(zlgui::combobox::CompactCombobox& box) {
+        box.setScrollEnabled(true);
+        box.getLAF().setOption(juce::PopupMenu::Options()
+            .withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::upwards)
+            .withMinimumNumColumns(box.getBox().getNumItems()));
+    }
+
     [[nodiscard]] inline constexpr zlgui::combobox::Alignment getAlignment(const std::size_t alignment) noexcept {
         switch (alignment) {
         case zlstate::PComboboxAlignment::kLeft:

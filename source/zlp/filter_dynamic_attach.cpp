@@ -38,8 +38,8 @@ namespace zlp {
             controller_.setDynamicLearn(idx_, value > .5f);
         } else if (parameter_ID.startsWith(PDynamicRelative::kID)) {
             controller_.setDynamicRelative(idx_, value > .5f);
-        } else if (parameter_ID.startsWith(PSideSwap::kID)) {
-            controller_.setDynamicSwap(idx_, value > .5f);
+        } else if (parameter_ID.startsWith(PSideLRMode::kID)) {
+            controller_.setSideLRMS(idx_, static_cast<FilterStereo>(std::round(value)));
         } else if (parameter_ID.startsWith(PThreshold::kID)) {
             controller_.setDynamicThreshold(idx_, value);
         } else if (parameter_ID.startsWith(PKneeW::kID)) {

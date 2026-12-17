@@ -36,7 +36,7 @@ namespace zlpanel::band_helper {
         zlp::PDynamicLearn::kID,
         zlp::PDynamicBypass::kID,
         zlp::PDynamicRelative::kID,
-        zlp::PSideSwap::kID,
+        zlp::PSideLRMode::kID,
         zlp::PSideLink::kID,
         zlp::PThreshold::kID,
         zlp::PKneeW::kID,
@@ -186,6 +186,14 @@ namespace zlpanel::band_helper {
         return destination;
     }
 
+    inline void writeBandToValueTree(const PluginProcessor& p, const size_t band, juce::ValueTree& filter) {
+        const auto band_s = std::to_string(band);
+        for (const auto& id : kBandTransferParamIDs) {
+            const auto* para = p.parameters_.getParameter(id + band_s);
+            filter.setProperty(id, para->getCurrentValueAsText(), nullptr);
+        }
+    }
+
     inline void applyBandFromValueTree(PluginProcessor& p, const size_t band, const juce::ValueTree& filter) {
         const auto band_s = std::to_string(band);
         for (const auto& para_id : kBandTransferParamIDs) {
@@ -211,6 +219,12 @@ namespace zlpanel::band_helper {
                                  const float eq_max_db) {
         const auto band_s = std::to_string(c_band);
         auto* dynamic_para = p.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
+
+        // clear the previous side mode when reusing a band slot
+        if (getValue(p.parameters_, zlp::PFilterStatus::kID + band_s) < .5f) {
+            auto* side_mode = p.parameters_.getParameter(zlp::PSideLRMode::kID + band_s);
+            updateValue(side_mode, side_mode->getDefaultValue());
+        }
 
         if (dynamic_on) {
             const auto gain = getValue(p.parameters_, zlp::PGain::kID + band_s);
@@ -240,6 +254,19 @@ namespace zlpanel::band_helper {
                 auto* para = p.parameters_.getParameter(ID + band_s);
                 updateValue(para, para->getDefaultValue());
             }
+        }
+    }
+
+    inline void handleDynamicButtonClick(PluginProcessor& p, zlgui::UIState& base, const size_t band,
+                                         const bool dynamic_on, const float eq_max_db) {
+        if (dynamic_on) {
+            const auto suffix = std::to_string(band);
+            const auto* main_mode = p.parameters_.getParameter(zlp::PLRMode::kID + suffix);
+            updateValue(p.parameters_.getParameter(zlp::PSideLRMode::kID + suffix), main_mode->getValue());
+        }
+        turnOnOffDynamic(p, band, dynamic_on, eq_max_db);
+        if (!dynamic_on) {
+            clearSideSolo(base, band);
         }
     }
 
