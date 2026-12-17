@@ -295,7 +295,7 @@ namespace zlpanel {
             auto* parameter = p_ref_.parameters_.getParameter(ids[i] + suffix);
             updateValue(parameter, parameter->convertTo0to1(values[i]));
         }
-        band_helper::turnOnOffDynamic(p_ref_, band, false, 0.f);
+        band_helper::turnOnOffDynamic(p_ref_, base_, band, false, 0.f);
         // enable the recycled slot only after its frequency, gain and mode are ready
         auto* status = p_ref_.parameters_.getParameter(zlp::PFilterStatus::kID + suffix);
         updateValue(status, status->convertTo0to1(static_cast<float>(zlp::FilterStatus::kOn)));

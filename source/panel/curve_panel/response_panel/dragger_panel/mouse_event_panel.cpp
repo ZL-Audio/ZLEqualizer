@@ -140,7 +140,7 @@ namespace zlpanel {
             auto* threshold = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + suffix);
             updateValue(threshold, threshold->getDefaultValue());
         }
-        band_helper::turnOnOffDynamic(p_ref_, band_idx, dynamic_on, max_db);
+        band_helper::turnOnOffDynamic(p_ref_, base_, band_idx, dynamic_on, max_db);
         // enable the recycled slot only after its parameters are ready
         auto* status = p_ref_.parameters_.getParameter(zlp::PFilterStatus::kID + suffix);
         updateValue(status, status->convertTo0to1(static_cast<float>(zlp::FilterStatus::kOn)));

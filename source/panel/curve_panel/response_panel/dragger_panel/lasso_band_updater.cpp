@@ -118,7 +118,7 @@ namespace zlpanel {
     }
 
     void LassoBandUpdater::parameterChanged(const juce::String& parameter_ID, float) {
-        // keep the mode copied by the dynamics button local to the selected band
+        // keep the inherited side mode local to the selected band
         if (parameter_ID.startsWith(zlp::PSideLRMode::kID) && dynamic_on_->load(std::memory_order_relaxed) < .5f) {
             return;
         }

@@ -215,18 +215,15 @@ namespace zlpanel::band_helper {
         }
     }
 
-    inline void turnOnOffDynamic(PluginProcessor& p, const size_t c_band, const bool dynamic_on,
-                                 const float eq_max_db) {
-        const auto band_s = std::to_string(c_band);
+    inline void turnOnOffDynamic(PluginProcessor& p, zlgui::UIState& base, const size_t band,
+                                 const bool dynamic_on, const float eq_max_db) {
+        const auto band_s = std::to_string(band);
         auto* dynamic_para = p.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
 
-        // clear the previous side mode when reusing a band slot
-        if (getValue(p.parameters_, zlp::PFilterStatus::kID + band_s) < .5f) {
-            auto* side_mode = p.parameters_.getParameter(zlp::PSideLRMode::kID + band_s);
-            updateValue(side_mode, side_mode->getDefaultValue());
-        }
-
         if (dynamic_on) {
+            const auto* main_mode = p.parameters_.getParameter(zlp::PLRMode::kID + band_s);
+            updateValue(p.parameters_.getParameter(zlp::PSideLRMode::kID + band_s), main_mode->getValue());
+
             const auto gain = getValue(p.parameters_, zlp::PGain::kID + band_s);
             auto* target_gain_para = p.parameters_.getParameter(zlp::PTargetGain::kID + band_s);
             updateValue(target_gain_para,
@@ -234,6 +231,12 @@ namespace zlpanel::band_helper {
                             gain >= -eq_max_db * 0.1f ? gain - eq_max_db * .3333f : gain + eq_max_db * .3333f));
         } else {
             updateValue(dynamic_para, 0.f);
+            clearSideSolo(base, band);
+            // clear the previous side mode when reusing a slot for a static band
+            if (getValue(p.parameters_, zlp::PFilterStatus::kID + band_s) < .5f) {
+                auto* side_mode = p.parameters_.getParameter(zlp::PSideLRMode::kID + band_s);
+                updateValue(side_mode, side_mode->getDefaultValue());
+            }
         }
 
         updateValue(p.parameters_.getParameter(zlp::PDynamicBypass::kID + band_s),
@@ -257,19 +260,6 @@ namespace zlpanel::band_helper {
         }
     }
 
-    inline void handleDynamicButtonClick(PluginProcessor& p, zlgui::UIState& base, const size_t band,
-                                         const bool dynamic_on, const float eq_max_db) {
-        if (dynamic_on) {
-            const auto suffix = std::to_string(band);
-            const auto* main_mode = p.parameters_.getParameter(zlp::PLRMode::kID + suffix);
-            updateValue(p.parameters_.getParameter(zlp::PSideLRMode::kID + suffix), main_mode->getValue());
-        }
-        turnOnOffDynamic(p, band, dynamic_on, eq_max_db);
-        if (!dynamic_on) {
-            clearSideSolo(base, band);
-        }
-    }
-
     inline void handleFilterTypeChange(PluginProcessor& p, zlgui::UIState& base, const size_t band,
                                        const int old_ftype, const int ftype) {
         const auto band_s = std::to_string(band);
@@ -279,9 +269,10 @@ namespace zlpanel::band_helper {
             updateValue(p.parameters_.getParameter(zlp::POrder::kID + band_s), zlp::POrder::convertTo01(1));
         }
         if (!isGainFilterType(ftype)) {
-            clearSideSolo(base, band);
             if (isGainFilterType(old_ftype) && getValue(p.parameters_, zlp::PDynamicON::kID + band_s) > .5f) {
-                turnOnOffDynamic(p, band, false, 0.f);
+                turnOnOffDynamic(p, base, band, false, 0.f);
+            } else {
+                clearSideSolo(base, band);
             }
         }
     }

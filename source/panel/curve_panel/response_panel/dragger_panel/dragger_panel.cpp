@@ -353,7 +353,7 @@ namespace zlpanel {
             return;
         }
         const auto dynamic_on = getValue(p_ref_.parameters_, zlp::PDynamicON::kID + band_s) < .5f;
-        band_helper::turnOnOffDynamic(p_ref_, band, dynamic_on, max_db_);
+        band_helper::turnOnOffDynamic(p_ref_, base_, band, dynamic_on, max_db_);
     }
 
     bool DraggerPanel::isEnterSoloTriggered(const zlgui::MouseActionType type,

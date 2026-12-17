@@ -383,7 +383,7 @@ namespace zlaccessibility {
             auto* para = p_ref_.parameters_.getParameter(ids[i] + suffix);
             zlpanel::updateValue(para, para->convertTo0to1(values[i]));
         }
-        zlpanel::band_helper::turnOnOffDynamic(p_ref_, band, false, getCurrentMaxDB());
+        zlpanel::band_helper::turnOnOffDynamic(p_ref_, base_, band, false, getCurrentMaxDB());
         auto* status_para = p_ref_.parameters_.getParameter(zlp::PFilterStatus::kID + suffix);
         zlpanel::updateValue(status_para, status_para->convertTo0to1(static_cast<float>(zlp::FilterStatus::kOn)));
 

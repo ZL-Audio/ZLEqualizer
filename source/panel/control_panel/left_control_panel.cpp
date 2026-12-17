@@ -141,8 +141,8 @@ namespace zlpanel {
             if (const auto c_band = base_.getSelectedBand(); c_band < zlp::kBandNum) {
                 const auto max_idx = std::round(p_ref_.parameters_NA_.getRawParameterValue(
                     zlstate::PEQMaxDB::kID)->load(std::memory_order::relaxed));
-                band_helper::handleDynamicButtonClick(p_ref_, base_, c_band, dynamic_button_.getToggleState(),
-                                                      base_.getCurveDBScale(static_cast<size_t>(max_idx)));
+                band_helper::turnOnOffDynamic(p_ref_, base_, c_band, dynamic_button_.getToggleState(),
+                                              base_.getCurveDBScale(static_cast<size_t>(max_idx)));
             }
         };
 

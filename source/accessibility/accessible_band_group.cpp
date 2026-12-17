@@ -171,8 +171,8 @@ namespace zlaccessibility {
             if (syncing_) {
                 return;
             }
-            zlpanel::band_helper::handleDynamicButtonClick(p_ref_, base_, band_index_, dynamic_button_.getToggleState(),
-                                                          getCurrentMaxDB());
+            zlpanel::band_helper::turnOnOffDynamic(p_ref_, base_, band_index_, dynamic_button_.getToggleState(),
+                                                   getCurrentMaxDB());
             syncEnableStates();
         };
 
