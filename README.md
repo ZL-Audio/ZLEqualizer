@@ -3,14 +3,23 @@
   <img src="docs/logo.svg" width="7.5%" hspace="6.068%"/>
 </p>
 
-# ZL Equalizer
+# ZL Equalizer 2
 ![pluginval](<https://github.com/ZL-Audio/ZLEqualizer/actions/workflows/cmake_full_test.yml/badge.svg?branch=main>)
 [![License](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://opensource.org/license/agpl-v3)
 [![Downloads](https://img.shields.io/github/downloads/ZL-Audio/ZLEqualizer/total)](https://somsubhra.github.io/github-release-stats/?username=ZL-Audio&repository=ZLEqualizer&page=1&per_page=30)
 
-ZL Equalizer is an equalizer plugin.
-
 <img src="https://drive.google.com/uc?export=view&id=1xnUGRs3NvWL-2MZ2i8rg0g0bUnG6MSO2" style="width:750px; max-width: 100%; height: auto" />
+
+## About
+
+ZL Equalizer 2 is a dynamic equalizer plugin with the following key features:
+
+- **Unmatched Versatility**: Sculpt your sound with 6 filter structures, 11 filter types, 5 stereo modes, 7 variable slopes, and up to 24 frequency bands.
+- **Integrated Dynamic Control**: Go beyond static EQ with adjustable threshold, attack, release, and side-chain filters for powerful dynamic equalization.
+- **Pristine Precision**: 64-bit floating-point processing and advanced de-cramping technique deliver outstanding performance, ensuring exceptional clarity from the deepest lows to the highest highs.
+- **Intuitive Workflow**: A carefully designed interface with an interactive spectrum graph, smart collision detection, and smooth animations makes equalization fast and fluid.
+
+See the [project website](https://zl-audio.github.io/plugins/zlequalizer2/) for documentation and [GitHub Releases](https://github.com/ZL-Audio/ZLEqualizer/releases) for downloads.
 
 ## Build from Source
 
@@ -29,7 +38,6 @@ sudo apt-get update && sudo apt install libasound2-dev libx11-dev libxcomposite-
 Once you have set up the environment, you can clone the ZL Equalizer code, populate all submodules, then configure & build the code. Please set:
 
 - the variable `ZL_JUCE_FORMATS` as a list of plugin formats that you want, e.g., `"VST3;LV2"`
-  - AAX plug-ins need to be digitally signed using PACE Anti-Piracy's signing tools before they will run in commercially available versions of Pro Tools.
 - the variable `ZL_EQ_BAND_NUM` as the number of bands, default 24 bands
   - The plugins built with different `ZL_EQ_BAND_NUM` may NOT be compatible with each other.
 - the variable `ZL_HWY_STATIC_TARGET` as the SIMD target
@@ -51,13 +59,21 @@ cmake --build Builds --config Release
 
 After building, the plugins should have been copied to the corresponding folders. If you want to disable the copy process, you can pass `-DZL_JUCE_COPY_PLUGIN=FALSE`, find the binary folders under `Builds/ZLEqualizer_artefacts/Release` and copy them manually.
 
+## Code Signing Policy
+
+Code signing for Windows releases via [SignPath.io](https://signpath.io/) and the [SignPath Foundation](https://signpath.org/) is currently pending approval. Once enabled, official Windows release installers built from this repository via GitHub Actions will be signed. [zsliu98](https://github.com/zsliu98) is the sole Maintainer (with direct push/merge access), Reviewer, and Approver; external contributions are submitted via pull requests and reviewed before merging. Multi-factor authentication (MFA) is enforced on GitHub and SignPath.
+
+## Privacy Policy
+
+ZL Equalizer 2 runs completely offline. It does not collect telemetry or analytics and will not transfer any information to other networked systems.
+
 ## AI Transparency
 
 Since October 2026, LLMs have assisted across various stages of this project's development. All code, documentation, and design choices are either authored or reviewed by the maintainer, who takes full responsibility for the quality, safety, and licensing of the final output.
 
 ## License
 
-ZL Equalizer is licensed under AGPLv3, as found in the [LICENSE.md](LICENSE.md) file. However, the [logo of ZL Audio](assets/zlaudio.svg) and the [logo of ZL Equalizer](assets/logo.svg) are not covered by this license.
+ZL Equalizer 2 is licensed solely under AGPLv3 with no commercial dual-licensing, as found in [LICENSE.md](LICENSE.md). The [logo of ZL Audio](assets/zlaudio.svg) and the [logo of ZL Equalizer](assets/logo.svg) are branding/trademark assets (all rights reserved) and are not covered by AGPLv3.
 
 Copyright (c) 2023-2026 [zsliu98](https://github.com/zsliu98)
 
