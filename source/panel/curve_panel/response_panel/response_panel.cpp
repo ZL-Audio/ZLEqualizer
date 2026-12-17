@@ -227,9 +227,11 @@ namespace zlpanel {
 
     void ResponsePanel::repaintCallBackSlow() {
         const auto solo = base_.getSoloWholeIdx();
-        if (solo >= zlp::kBandNum && solo < 2 * zlp::kBandNum) {
-            const auto band = solo - zlp::kBandNum;
-            if (filter_status_[band].load(std::memory_order::relaxed) == zlp::kOff || !isDynamicActive(band)) {
+        if (solo < 2 * zlp::kBandNum) {
+            const auto band = solo % zlp::kBandNum;
+            const auto side = solo >= zlp::kBandNum;
+            if (filter_status_[band].load(std::memory_order::relaxed) == zlp::kOff
+                || (side && !isDynamicActive(band))) {
                 base_.setSoloWholeIdx(2 * zlp::kBandNum);
             }
         }

@@ -766,9 +766,9 @@ namespace zlp {
             zldsp::vector::copy(pre_main_buffer_.channels[0], main_pointers[0], num_samples);
             zldsp::vector::copy(pre_main_buffer_.channels[1], main_pointers[1], num_samples);
         }
-        // side solo needs an active detector even before the editor refreshes
-        const auto solo_on = c_solo_.on && (!c_solo_.side ||
-            (c_dynamic_on_[c_solo_.idx] && c_filter_status_[c_solo_.idx] != kOff));
+        // ignore unavailable solo requests until the editor clears them
+        const auto solo_on = c_solo_.on && c_filter_status_[c_solo_.idx] != kOff
+            && (!c_solo_.side || c_dynamic_on_[c_solo_.idx]);
         // copy solo buffer
         auto& solo = solo_buffer_.channels;
         if (solo_on) {
