@@ -319,7 +319,9 @@ namespace zlpanel {
                 ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_,
                 juce::dontSendNotification);
             ftype_box_.getBox().onChange = [this, band]() {
-                band_helper::handleFilterTypeChange(p_ref_, base_, band, ftype_box_.getBox().getSelectedItemIndex());
+                band_helper::handleFilterTypeChange(p_ref_, base_, band, c_ftype_,
+                                                    ftype_box_.getBox().getSelectedItemIndex());
+                repaintCallBackSlow();
             };
             slope_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 slope_box_.getBox(), p_ref_.parameters_, zlp::POrder::kID + band_s, updater_,

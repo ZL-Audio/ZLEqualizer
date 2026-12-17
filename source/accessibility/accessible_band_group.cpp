@@ -138,7 +138,8 @@ namespace zlaccessibility {
             if (syncing_) {
                 return;
             }
-            zlpanel::band_helper::handleFilterTypeChange(p_ref_, base_, band_index_, type_box_.getSelectedItemIndex());
+            zlpanel::band_helper::handleFilterTypeChange(p_ref_, base_, band_index_, cached_ftype_,
+                                                         type_box_.getSelectedItemIndex());
             syncEnableStates();
         };
         setupComboBox(slope_box_, "Filter Slope", zlp::POrder::kChoices, *this);

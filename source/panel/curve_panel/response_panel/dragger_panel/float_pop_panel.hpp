@@ -78,6 +78,8 @@ namespace zlpanel {
 
         zlgui::combobox::CompactCombobox ftype_box_;
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> ftype_attachment_;
+        std::atomic<float>* ftype_ptr_{nullptr};
+        int c_ftype_{-1};
 
         zlgui::combobox::CompactCombobox lr_box_;
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> lr_attachment_;

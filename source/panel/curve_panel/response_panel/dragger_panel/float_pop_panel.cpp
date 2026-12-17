@@ -200,11 +200,14 @@ namespace zlpanel {
     void FloatPopPanel::updateBand() {
         if (const auto band = base_.getSelectedBand(); band < zlp::kBandNum) {
             const auto band_s = std::to_string(band);
+            ftype_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PFilterType::kID + band_s);
             ftype_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 ftype_box_.getBox(), p_ref_.parameters_, zlp::PFilterType::kID + band_s, updater_,
                 juce::dontSendNotification);
             ftype_box_.getBox().onChange = [this, band]() {
-                band_helper::handleFilterTypeChange(p_ref_, base_, band, ftype_box_.getBox().getSelectedItemIndex());
+                band_helper::handleFilterTypeChange(p_ref_, base_, band, c_ftype_,
+                                                    ftype_box_.getBox().getSelectedItemIndex());
+                repaintCallBackSlow();
             };
             lr_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 lr_box_.getBox(), p_ref_.parameters_, zlp::PLRMode::kID + band_s, updater_);
@@ -216,6 +219,7 @@ namespace zlpanel {
             filter_status_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PFilterStatus::kID + band_s);
             repaintCallBackSlow();
         } else {
+            ftype_ptr_ = nullptr;
             ftype_attachment_.reset();
             ftype_box_.getBox().onChange = nullptr;
             lr_attachment_.reset();
@@ -227,8 +231,9 @@ namespace zlpanel {
     }
 
     void FloatPopPanel::repaintCallBackSlow() {
-        if (filter_status_ptr_ != nullptr) {
+        if (filter_status_ptr_ != nullptr && ftype_ptr_ != nullptr) {
             updater_.updateComponents();
+            c_ftype_ = static_cast<int>(std::round(ftype_ptr_->load(std::memory_order::relaxed)));
             const auto filter_on = filter_status_ptr_->load(std::memory_order::relaxed) > 1.5f;
             if (filter_on != bypass_button_.getToggleState()) {
                 bypass_button_.getButton().setToggleState(filter_on, juce::dontSendNotification);
