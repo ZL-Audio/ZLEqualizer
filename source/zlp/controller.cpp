@@ -654,6 +654,8 @@ namespace zlp {
 
     void Controller::resetLearn(const size_t i) {
         learn_states_[i].reset();
+        dynamic_side_handlers_[i].setKnee<false>(LearnState::kMinKnee);
+        dynamic_side_handlers_[i].setThreshold(0.0);
         learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
     }
 
