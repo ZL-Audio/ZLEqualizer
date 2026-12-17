@@ -128,9 +128,8 @@ namespace zlpanel {
 
         const auto dynamic_on = event.mods.isCommandDown();
         const std::array ids{zlp::PFilterType::kID, zlp::PLRMode::kID, zlp::POrder::kID,
-                             zlp::PFreq::kID, zlp::PGain::kID, zlp::PQ::kID, zlp::PDynamicON::kID};
-        const std::array values{static_cast<float>(filter_type), lr_mode, 1.f,
-                                freq, gain, .707f, dynamic_on ? 1.f : 0.f};
+                             zlp::PFreq::kID, zlp::PGain::kID, zlp::PQ::kID};
+        const std::array values{static_cast<float>(filter_type), lr_mode, 1.f, freq, gain, .707f};
         const auto suffix = std::to_string(band_idx);
         for (size_t i = 0; i < ids.size(); ++i) {
             auto* para = p_ref_.parameters_.getParameter(ids[i] + suffix);

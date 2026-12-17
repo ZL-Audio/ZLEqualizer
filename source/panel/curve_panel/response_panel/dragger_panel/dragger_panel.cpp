@@ -352,9 +352,7 @@ namespace zlpanel {
         if (!band_helper::isGainFilterType(ftype)) {
             return;
         }
-        auto* para = p_ref_.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
-        const auto dynamic_on = para->getValue() < .5f;
-        updateValue(para, dynamic_on ? 1.f : 0.f);
+        const auto dynamic_on = getValue(p_ref_.parameters_, zlp::PDynamicON::kID + band_s) < .5f;
         band_helper::turnOnOffDynamic(p_ref_, band, dynamic_on, max_db_);
     }
 

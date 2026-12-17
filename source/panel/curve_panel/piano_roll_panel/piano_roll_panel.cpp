@@ -288,8 +288,8 @@ namespace zlpanel {
         const auto frequency = static_cast<float>(piano_roll_helper::noteToFrequency(note));
         const auto filter_type = band_helper::getInitialFilterType(frequency);
         const std::array ids{zlp::PFilterType::kID, zlp::PLRMode::kID, zlp::POrder::kID,
-                             zlp::PFreq::kID, zlp::PGain::kID, zlp::PQ::kID, zlp::PDynamicON::kID};
-        const std::array values{static_cast<float>(filter_type), lr_mode, 1.f, frequency, 0.f, .707f, 0.f};
+                             zlp::PFreq::kID, zlp::PGain::kID, zlp::PQ::kID};
+        const std::array values{static_cast<float>(filter_type), lr_mode, 1.f, frequency, 0.f, .707f};
         const auto suffix = std::to_string(band);
         for (size_t i = 0; i < ids.size(); ++i) {
             auto* parameter = p_ref_.parameters_.getParameter(ids[i] + suffix);

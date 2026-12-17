@@ -81,8 +81,6 @@ namespace zlaccessibility {
                                 juce::dontSendNotification),
           pass_scale_attach_(pass_scale_slider_, p.parameters_, zlp::PPassScaleV::kID + band_suffix_, updater_),
           q_attach_(q_slider_, p.parameters_, zlp::PQ::kID + band_suffix_, updater_),
-          dynamic_attach_(dynamic_button_, p.parameters_, zlp::PDynamicON::kID + band_suffix_, updater_,
-                          juce::dontSendNotification),
           dyn_bypass_attach_(dyn_bypass_button_, p.parameters_, zlp::PDynamicBypass::kID + band_suffix_, updater_),
           dyn_auto_attach_(dyn_auto_button_, p.parameters_, zlp::PDynamicLearn::kID + band_suffix_, updater_,
                            juce::dontSendNotification),

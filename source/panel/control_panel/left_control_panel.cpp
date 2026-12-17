@@ -333,9 +333,6 @@ namespace zlpanel {
             q_slider_.setComponentID(zlp::PQ::kID + band_s);
             q_slider_.visibilityChanged();
             dynamic_on_ptr_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicON::kID + band_s);
-            dynamic_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
-                dynamic_button_.getButton(), p_ref_.parameters_, zlp::PDynamicON::kID + band_s, updater_,
-                juce::dontSendNotification);
             pass_scale_button_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
                 pass_scale_button_.getButton(), p_ref_.parameters_, zlp::PPassScaleON::kID + band_s, updater_,
                 juce::dontSendNotification);
@@ -357,7 +354,6 @@ namespace zlpanel {
             stereo_attachment_.reset();
             q_attachment_.reset();
             dynamic_on_ptr_ = nullptr;
-            dynamic_attachment_.reset();
             pass_scale_button_attachment_.reset();
             band_label_.setText("", juce::dontSendNotification);
             filter_status_ptr_ = nullptr;

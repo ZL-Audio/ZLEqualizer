@@ -86,7 +86,6 @@ namespace zlpanel {
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> q_attachment_;
 
         zlgui::button::ClickButton dynamic_button_;
-        std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> dynamic_attachment_;
 
         std::atomic<float>& max_db_idx_ref_;
         float c_max_db_idx_{-1.f};

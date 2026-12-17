@@ -210,6 +210,7 @@ namespace zlpanel::band_helper {
     inline void turnOnOffDynamic(PluginProcessor& p, const size_t c_band, const bool dynamic_on,
                                  const float eq_max_db) {
         const auto band_s = std::to_string(c_band);
+        auto* dynamic_para = p.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
 
         if (dynamic_on) {
             const auto gain = getValue(p.parameters_, zlp::PGain::kID + band_s);
@@ -217,6 +218,8 @@ namespace zlpanel::band_helper {
             updateValue(target_gain_para,
                         target_gain_para->convertTo0to1(
                             gain >= -eq_max_db * 0.1f ? gain - eq_max_db * .3333f : gain + eq_max_db * .3333f));
+        } else {
+            updateValue(dynamic_para, 0.f);
         }
 
         updateValue(p.parameters_.getParameter(zlp::PDynamicBypass::kID + band_s),
@@ -228,7 +231,10 @@ namespace zlpanel::band_helper {
         updateValue(p.parameters_.getParameter(zlp::PSideLink::kID + band_s),
                     dynamic_on ? 1.f : 0.f);
 
-        if (!dynamic_on) {
+        if (dynamic_on) {
+            // enable dynamics only after the linked side filter is ready
+            updateValue(dynamic_para, 1.f);
+        } else {
             for (const auto& ID : {zlp::PThreshold::kID, zlp::PKneeW::kID, zlp::PAttack::kID, zlp::PRelease::kID,
                                    zlp::PDynamicRMSLength::kID, zlp::PDynamicRMSMix::kID, zlp::PDynamicSmooth::kID}) {
                 auto* para = p.parameters_.getParameter(ID + band_s);
@@ -247,9 +253,7 @@ namespace zlpanel::band_helper {
         }
         if (!isGainFilterType(ftype)) {
             clearSideSolo(base, band);
-            auto* dynamic_on = p.parameters_.getParameter(zlp::PDynamicON::kID + band_s);
-            if (isGainFilterType(old_ftype) && dynamic_on->getValue() > .5f) {
-                updateValue(dynamic_on, 0.f);
+            if (isGainFilterType(old_ftype) && getValue(p.parameters_, zlp::PDynamicON::kID + band_s) > .5f) {
                 turnOnOffDynamic(p, band, false, 0.f);
             }
         }

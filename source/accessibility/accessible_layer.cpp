@@ -369,8 +369,7 @@ namespace zlaccessibility {
             zlp::POrder::kID,
             zlp::PFreq::kID,
             zlp::PGain::kID,
-            zlp::PQ::kID,
-            zlp::PDynamicON::kID
+            zlp::PQ::kID
         };
         const std::array values{
             static_cast<float>(zldsp::filter::FilterType::kPeak),
@@ -378,8 +377,7 @@ namespace zlaccessibility {
             1.f,
             chosen_freq,
             0.f,
-            0.707f,
-            0.f
+            0.707f
         };
         for (size_t i = 0; i < ids.size(); ++i) {
             auto* para = p_ref_.parameters_.getParameter(ids[i] + suffix);

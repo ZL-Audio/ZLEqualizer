@@ -122,7 +122,6 @@ namespace zlaccessibility {
         zlgui::attachment::ButtonAttachment<true> pass_scale_on_attach_;
         zlgui::attachment::SliderAttachment<true> pass_scale_attach_;
         zlgui::attachment::SliderAttachment<true> q_attach_;
-        zlgui::attachment::ButtonAttachment<true> dynamic_attach_;
 
         zlgui::attachment::ButtonAttachment<true> dyn_bypass_attach_;
         zlgui::attachment::ButtonAttachment<true> dyn_auto_attach_;

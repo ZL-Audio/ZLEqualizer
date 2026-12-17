@@ -14,7 +14,7 @@
 
 namespace zlp::juce_helper {
     /**
-     * a helper class that run parameter updating on the message thread (async)
+     * update a parameter on the message thread
      */
     class ParaUpdater final : private juce::AsyncUpdater {
     public:
@@ -24,6 +24,11 @@ namespace zlp::juce_helper {
         }
 
         void update(const float para_value) {
+            if (juce::MessageManager::existsAndIsCurrentThread()) {
+                cancelPendingUpdate();
+                updateSync(para_value);
+                return;
+            }
             value_.store(para_value, std::memory_order::relaxed);
             triggerAsyncUpdate();
         }
@@ -41,9 +46,7 @@ namespace zlp::juce_helper {
         std::atomic<float> value_{};
 
         void handleAsyncUpdate() override {
-            para_->beginChangeGesture();
-            para_->setValueNotifyingHost(para_->convertTo0to1(value_.load(std::memory_order::relaxed)));
-            para_->endChangeGesture();
+            updateSync(value_.load(std::memory_order::relaxed));
         }
     };
 }
