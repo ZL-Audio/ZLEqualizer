@@ -52,6 +52,16 @@ namespace zldsp::filter::FilterDesign {
     template <class RatioSquared>
     double flatShelfMakeup(const size_t count, const double gain, RatioSquared pivot_ratio_sq) {
         const double gain_sq = gain * gain;
+        // divide once for the whole cascade, folding the reciprocal into the ratio
+        double num = 1.0, den = 1.0;
+        for (size_t i = 0; i < count; ++i) {
+            const double ratio = pivot_ratio_sq(i);
+            num *= gain_sq * ratio + gain;
+            den *= ratio + gain;
+        }
+        if (std::isnormal(num) && std::isnormal(den)) { return std::sqrt(den / num); }
+
+        // fall back to per-section ratios if an extreme pivot overflows or underflows either product
         double total_mag_sq = 1.0;
         for (size_t i = 0; i < count; ++i) {
             const double ratio = pivot_ratio_sq(i);

@@ -17,7 +17,6 @@ namespace zldsp::filter::ivantsov {
         double k{}, b{}, c{};
 
         constexpr bool empty() const noexcept { return k == 0.0 && b == 0.0 && c == 0.0; }
-        constexpr bool hasAsym() const noexcept { return b != 0.0; }
         constexpr bool hasAux() const noexcept { return c != 0.0; }
         constexpr bool hasQ() const noexcept { return c != 0.0; }
     };
@@ -25,12 +24,15 @@ namespace zldsp::filter::ivantsov {
     struct Profile {
         Field warp{}, interior{}, nyquist{};
 
-        constexpr bool hasAsym() const noexcept {
-            return warp.hasAsym() || interior.hasAsym() || nyquist.hasAsym();
-        }
         constexpr bool hasQ() const noexcept {
             return interior.hasQ() || nyquist.hasQ();
         }
+    };
+
+    // fit notch detuning directly with fixed L and slope at Nyquist
+    inline constexpr double kNotchL0 = 0.53, kNotchL1 = 5.2;
+    struct NotchProfile {
+        double l2, l3, n0, n1, n2;
     };
 
     constexpr double constexprSqrt(const double x) noexcept {
@@ -44,6 +46,13 @@ namespace zldsp::filter::ivantsov {
 
     constexpr bool isFinite(const double x) noexcept {
         return x >= -std::numeric_limits<double>::max() && x <= std::numeric_limits<double>::max();
+    }
+
+    constexpr bool isValidNotchProfile(const NotchProfile p) noexcept {
+        // both quadratics in v = 1 - 2*f0/fs must stay positive
+        return isFinite(p.l2) && isFinite(p.l3) && isFinite(p.n0) && isFinite(p.n1) && isFinite(p.n2)
+            && p.l3 > 0.0 && p.n0 > 0.0 && p.n2 > 0.0
+            && p.l2 * p.l2 < 4.0 * kNotchL1 * p.l3 && p.n1 * p.n1 < 4.0 * p.n0 * p.n2;
     }
 
     // analytical min of 1 + 0.25*(1 - m^2)^2*(k + b*m + c*v) over m, v in [-1, 1]
@@ -79,7 +88,7 @@ namespace zldsp::filter::ivantsov {
         if (!isValidProfile(p)) { return false; }
         const bool conformal = p.interior.empty() && p.nyquist.empty();
         switch (type) {
-        case kPeak: case kBandPass: case kNotch:
+        case kPeak: case kBandPass:
             return p.warp.empty();
         case kAllPass:
             return !p.warp.hasAux();  // only first-order section uses this warp
@@ -90,7 +99,7 @@ namespace zldsp::filter::ivantsov {
             return conformal;
         case kFlatTilt:
             return conformal && !p.warp.hasAux();
-        case kFlatGain:
+        case kFlatGain: case kNotch:  // kNotch uses kNotchProfile
             return conformal && p.warp.empty();
         }
         return false;
@@ -104,20 +113,22 @@ namespace zldsp::filter::ivantsov {
         return type == kHighPass || type == kBandPass;
     }
 
-    // paste generated profile() switch from optimize_filter_coefficients.ipynb below
+    // paste the generated block from ivantsov_profiles_generated.hpp below
     // BEGIN GENERATED PROFILES
+    inline constexpr NotchProfile kNotchProfile{-17.886596237286017, 26.560935381892378, 0.6184638531441029, 0.1597910616408911, 1.825320260201514};
+
     constexpr Profile profile(const FilterType type) noexcept {
         switch (type) {
-        case kPeak:         return {{0.0, 0.0, 0.0}, {0.42084632482564699, -3.6656481887253043, 0.4099568802031619}, {-2.5768580057066388, 0.91458444102867453, -0.890211201607087}};
-        case kLowShelf:     return {{-1.2336189944103646, -3.8406064617434184, -2.1800759624266473}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-        case kLowPass:      return {{-1.3171470838027075, -3.3009439772975457, -1.3409014577331468}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-        case kHighShelf:    return {{-1.2097683083700317, -3.9087205187138165, -2.1883396755422884}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-        case kHighPass:     return {{-0.3410727531034341, -1.9710199405560804, -1.7072940978278546}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-        case kNotch:        return {{0.0, 0.0, 0.0}, {1.2024558100401408, -2.432173357049336, 0.9889747524679563}, {-3.3756027050047668, 0.76466321103198376, -0.076259233241550761}};
-        case kBandPass:     return {{0.0, 0.0, 0.0}, {0.024300802234945677, -0.53937439794513853, 0.046446039165659196}, {-2.8273909696263715, 2.3474733298238082, 0.0045529523571075023}};
-        case kTiltShelf:    return {{-1.2193788539055106, -3.8750499904904205, -2.1891331867257997}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-        case kFlatTilt:     return {{-0.66914403503742892, -4.36605729157922, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-        case kAllPass:      return {{1.1713013999838389, 0.060800690653538547, 0.0}, {4.737888576062832, 0.4274332515823735, -0.018528560426061443}, {-3.4136709781572372, -0.11465693941434971, 0.043918953963152596}};
+        case kPeak:         return {{0.0, 0.0, 0.0}, {0.84755985543093415, -3.7018456021553767, 1.2416921313057789}, {-3.4531281567939778, -3.5828523276558308, -0.015879117418596388}};
+        case kLowShelf:     return {{-1.4866294108110838, -4.8858974070593657, -1.6789073725787573}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        case kLowPass:      return {{-1.2440544952049786, -4.1641776075177024, -1.5849875715162771}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        case kHighShelf:    return {{-1.5016581327867062, -4.9609043331481679, -1.6336236593254145}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        case kHighPass:     return {{-0.52005893190015917, -2.3802269384420738, -1.4672755132236017}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        case kNotch:        return {};
+        case kBandPass:     return {{0.0, 0.0, 0.0}, {0.16195669563851325, -0.068642938778814555, 0.20555013283775697}, {-3.1870684650253769, 0.10154481811297178, -0.071141606081821088}};
+        case kTiltShelf:    return {{-1.5513108405194251, -5.0222564847197892, -1.5789430488808871}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        case kFlatTilt:     return {{-0.62590931398955951, -4.9410939140049122, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        case kAllPass:      return {{3.9765452855309955, 0.11071448628822762, 0.0}, {3.787612631063253, 2.2121530097172752, 3.3742243726535945}, {-3.484231314482324, 1.5774370844085515, 0.25490451718327289}};
 #if ZL_ENABLE_FILTER_SCALED_PASS
         case kScaledLowPass:  return profile(kLowPass);
         case kScaledHighPass: return profile(kHighPass);
@@ -127,6 +138,8 @@ namespace zldsp::filter::ivantsov {
         return {};
     }
     // END GENERATED PROFILES
+
+    static_assert(isValidNotchProfile(kNotchProfile), "Notch damping must stay positive.");
 
     static_assert([] {
         constexpr FilterType types[]{kPeak, kLowShelf, kLowPass, kHighShelf, kHighPass,

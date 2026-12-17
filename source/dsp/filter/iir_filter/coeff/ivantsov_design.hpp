@@ -61,23 +61,42 @@ namespace zldsp::filter::ivantsov {
         template <FilterType type>
         static auto firstShelf(const double g, const double r, const double s) {
             const auto linear = g * g;
-            const auto high = std::sqrt(s + r * linear), low = std::sqrt(s + r / linear);
+            // scale the reciprocal-gain factor by g, including its DC term
+            const auto high = std::sqrt(s + r * linear), low = std::sqrt(r + s * linear);
             if constexpr (type == kLowShelf) {
-                return first(1.0, low, high, linear);
+                return first(g, low, high, g);
+            } else if constexpr (svf) {
+                const auto gain = type == kTiltShelf ? 1.0 / g : 1.0;
+                return std::array<double, 3>{0.5 * gain * (1.0 + high), (2.0 * g) / (g + low), gain};
             } else {
-                return first(1.0, high, low, type == kTiltShelf ? 1.0 / g : 1.0);
+                const auto inv = 1.0 / (g + low);
+                const auto scale = type == kTiltShelf ? inv : g * inv;
+                return std::array<double, 3>{(g - low) * inv, (1.0 + high) * scale, (1.0 - high) * scale};
+            }
+        }
+
+        template <FilterType type>
+        static auto unitDCShelf(const double g, const Shape a) {
+            const auto inv = 1.0 / g;
+            const auto high = shelfFactor(g, a.r, a.s, a.l, a.n);
+            const auto low = shelfFactor(inv, a.r, a.s, a.l, a.n);
+            if constexpr (type == kLowShelf) { return second(low, high, g * g); } else {
+                return second(high, low, type == kTiltShelf ? inv : 1.0);
             }
         }
 
         template <FilterType type>
         static auto shelf(const double g, const Shape a) {
-            const auto inv = 1.0 / g;
-            const auto high = shelfFactor(g, a.r, a.s, a.l, a.n);
-            const auto low = shelfFactor(inv, a.r, a.s, a.l, a.n);
-            if constexpr (type == kLowShelf) {
-                return second(low, high, g * g);
+            if constexpr (svf) {
+                // keep the denominator at unit DC for the SVF state coordinates
+                return unitDCShelf<type>(g, a);
             } else {
-                return second(high, low, type == kTiltShelf ? inv : 1.0);
+                const auto y = a.s - g * a.r, l = g * a.l, n = g * a.n;
+                const auto high = dampedFactor(y, y * y, l, n);
+                const auto low = reciprocalFactor(g, g * a.s - a.r, l, n);
+                if constexpr (type == kLowShelf) { return second(low, high, g); } else {
+                    return second(high, low, type == kTiltShelf ? 1.0 : g);
+                }
             }
         }
 
@@ -94,9 +113,8 @@ namespace zldsp::filter::ivantsov {
             return shelf<type>(ctx.gain_sqrt, {a.r, a.s, a.l * inv_q2, a.n * inv_q2});
         }
 
-        static auto peak(const double g, const double y, const double y2, const double l, const double n) {
-            const auto inv = 1.0 / g;
-            return second(dampedFactor(y, y2, l * g, n * g), dampedFactor(y, y2, l * inv, n * inv));
+        static auto get1Pass(const Shape a, const bool hp) {
+            return first(hp ? 0.0 : 1.0, std::sqrt(hp ? a.r : a.s), std::sqrt(a.s + a.r));
         }
 
         template <FilterType type>
@@ -111,44 +129,48 @@ namespace zldsp::filter::ivantsov {
         using PassBankContext = ivantsov::PassBankContext;
         using ShelfBankContext = ivantsov::ShelfBankContext;
         using PassContext = ivantsov::WarpContext;
-        template <FilterType type> using WithProfile = SectionDesign<svf, type>;
+        template <FilterType type>
+        using WithProfile = SectionDesign<svf, type>;
 
         static constexpr std::array<double, 5> getIdentity(const double gain) {
-            if constexpr (svf) { return {2.0 * gain, 0.5, 1.0, gain, gain}; }
-            else { return {0.0, 0.0, gain, 0.0, 0.0}; }
+            if constexpr (svf) { return {2.0 * gain, 0.5, 1.0, gain, gain}; } else {
+                return {0.0, 0.0, gain, 0.0, 0.0};
+            }
         }
 
         static std::array<double, 5> pack1stOrder(const std::array<double, 3>& c, const double gain = 1.0) {
-            if constexpr (svf) { return {c[0] * gain, 0.0, c[1], c[2] * gain, 0.0}; }
-            else { return {c[0], 0.0, c[1] * gain, c[2] * gain, 0.0}; }
+            if constexpr (svf) { return {c[0] * gain, 0.0, c[1], c[2] * gain, 0.0}; } else {
+                return {c[0], 0.0, c[1] * gain, c[2] * gain, 0.0};
+            }
         }
 
-        static auto get1Pass(const Shape a, const bool hp) {
-            return first(hp ? 0.0 : 1.0, std::sqrt(hp ? a.r : a.s), std::sqrt(a.s + a.r));
+        // scaled passes supply the modified numerator later
+        static auto get2PassDenominator(const double r, const double s, const double q) {
+            const auto y = s - r, l = r / (q * q);
+            return second({1.0, 0.0, 0.0}, dampedFactor(y, y * y, l, l * s));
         }
-        static auto get2Pass(const Shape a, const bool hp, const double q) {
-            return hp ? get2PassFromShape<kHighPass>(a, q) : get2PassFromShape<kLowPass>(a, q);
-        }
+
         static auto getPeak(const Shape a, const double db, const double q) {
-            const auto y = a.s - a.r, inv_q2 = 1.0 / (q * q);
-            return peak(std::exp2(db * kDbToExp2), y, y * y, a.l * inv_q2, a.n * inv_q2);
-        }
-
-        // legacy prewarp callers use the original common map
-        static auto get1PassFromW2(const double w2, const bool hp) { return get1Pass(shapeFromW2(w2), hp); }
-        static auto get2PassFromW2(const double w2, const bool hp, const double q) {
-            return get2Pass(shapeFromW2(w2), hp, q);
-        }
-        static auto getPeakFromW2(const double w2, const double db, const double q) {
-            return getPeak(shapeFromW2(w2), db, q);
+            const auto y = a.s - a.r, inv_q2 = 1.0 / (q * q), g = std::exp2(db * kDbToExp2);
+            const auto l = a.l * inv_q2, n = a.n * inv_q2;
+            if constexpr (svf) {
+                const auto inv = 1.0 / g;
+                return second(dampedFactor(y, y * y, l * g, n * g),
+                              dampedFactor(y, y * y, l * inv, n * inv));
+            } else {
+                const auto lg = g * l, ng = g * n;
+                return second(dampedFactor(y, y * y, lg, ng), reciprocalFactor(g, g * y, lg, ng), g);
+            }
         }
 
         static auto get1LowPass(const double x) {
             return get1Pass(shapeAt(x, weights<kLowPass>(), hpMap<kLowPass>(), 1.0, orderCoord(1)), false);
         }
+
         static auto get1HighPass(const double x) {
             return get1Pass(shapeAt(x, weights<kHighPass>(), hpMap<kHighPass>(), 1.0, orderCoord(1)), true);
         }
+
         static auto get1AllPass(const double x) {
             const auto a = shapeAt(x, weights<kAllPass>(), hpMap<kAllPass>(), 1.0, orderCoord(1));
             const auto root = std::sqrt(a.r + a.s);
@@ -156,9 +178,13 @@ namespace zldsp::filter::ivantsov {
         }
 
         template <FilterType type>
-        static PassContext getPassContext(const double x, const std::size_t order = 2) {
-            constexpr auto p = passProfile<type>();
-            return makeWarp(baseMapAt(x, hpMap<type>()), frequencyCoord(x), p.warp, orderCoord(order));
+        static auto getPassContext(const double x, const std::size_t order = 2) {
+            if constexpr (type == kNotch) {
+                return notchShape(x);
+            } else {
+                constexpr auto p = passProfile<type>();
+                return makeWarp(baseMapAt(x, hpMap<type>()), frequencyCoord(x), p.warp, orderCoord(order));
+            }
         }
 
         template <FilterType type>
@@ -172,12 +198,18 @@ namespace zldsp::filter::ivantsov {
                 return second({0.0, a.r, 0.0}, den);
             } else if constexpr (type == kAllPass) {
                 return second({1.0, den.nyquist, -den.middle}, den);
-            } else if constexpr (type == kBandPass) {
-                return second({0.0, std::sqrt(n), std::sqrt(l)}, den);
             } else {
-                static_assert(type == kNotch);
-                return second({1.0, std::abs(y), y > 0.0 ? 2.0 * std::sqrt(y) : 0.0}, den);
+                static_assert(type == kBandPass);
+                return second({0.0, std::sqrt(n), std::sqrt(l)}, den);
             }
+        }
+
+        template <FilterType type>
+        static auto get2PassFromContext(const NotchShape& a, const double q) {
+            static_assert(type == kNotch);
+            const auto inv_q2 = 1.0 / (q * q);
+            const auto den = dampedFactor(a.y, a.y * a.y, a.l * inv_q2, a.n * inv_q2);
+            return second({1.0, std::abs(a.y), a.middle}, den);
         }
 
         template <FilterType type>
@@ -187,6 +219,7 @@ namespace zldsp::filter::ivantsov {
 
         template <FilterType type>
         static PassBankContext getPassBankContext(const double x, const std::size_t order) {
+            static_assert(type != kNotch);
             const auto w = getPassContext<type>(x, order);
             const auto y = w.s - w.r;
             return {w, y, y * y, w.r * w.s, type == kLowPass ? 2.0 * std::sqrt(w.s) : 0.0};
@@ -215,11 +248,12 @@ namespace zldsp::filter::ivantsov {
         static auto get2PassAt(const double x, const double q) {
             return get2PassFromContext<type>(getPassContext<type>(x, 2), q);
         }
-        static auto get2LowPass(const double x, const double q)  { return get2PassAt<kLowPass>(x, q); }
+
+        static auto get2LowPass(const double x, const double q) { return get2PassAt<kLowPass>(x, q); }
         static auto get2HighPass(const double x, const double q) { return get2PassAt<kHighPass>(x, q); }
         static auto get2BandPass(const double x, const double q) { return get2PassAt<kBandPass>(x, q); }
-        static auto get2Notch(const double x, const double q)    { return get2PassAt<kNotch>(x, q); }
-        static auto get2AllPass(const double x, const double q)  { return get2PassAt<kAllPass>(x, q); }
+        static auto get2Notch(const double x, const double q) { return get2PassAt<kNotch>(x, q); }
+        static auto get2AllPass(const double x, const double q) { return get2PassAt<kAllPass>(x, q); }
 
         // W = 1 - notch; notch zero tracks center up to Nyquist, denominator uses peak map
         static auto get2ParallelPeakWet(const double x, const double q) {
@@ -233,8 +267,7 @@ namespace zldsp::filter::ivantsov {
             auto wet_nyquist = n / (den.nyquist + abs_y);
             if (x > kBridgeStart && x < kBridgeEnd) {
                 if (x <= 0.5) {
-                    const double cot = std::tan(kPi * (0.5 - x));
-                    notch_y = -cot * cot;
+                    notch_y = -cotSquared(2.0 * x);
                 } else {
                     // match mapped zero and slope at bridge end; squared smoothstep keeps zero slope at Nyquist
                     const double t = (x - 0.5) / (kBridgeEnd - 0.5);
@@ -288,24 +321,39 @@ namespace zldsp::filter::ivantsov {
         static auto get1LowShelf(const double x, const double db) {
             return firstShelfAt<kLowShelf>(x, std::exp2(db * kDbToExp2Sqrt));
         }
-        static auto get2LowShelf(const ShelfContext& ctx, const double q) { return shelfAt<kLowShelf>(ctx, q); }
+
+        static auto get2LowShelf(const ShelfContext& ctx, const double q) {
+            return shelfAt<kLowShelf>(ctx, q);
+        }
+
         static auto get2LowShelf(const double x, const double db, const double q) {
             return get2LowShelf(get2ShelfContext(x, db), q);
         }
+
         static auto get1HighShelf(const double x, const double db) {
             return firstShelfAt<kHighShelf>(x, std::exp2(db * kDbToExp2Sqrt));
         }
+
         static auto get1HighShelfWithGain(const double x, const double gain_sqrt) {
             return firstShelfAt<kHighShelf>(x, gain_sqrt);
         }
-        static auto get2HighShelf(const ShelfContext& ctx, const double q) { return shelfAt<kHighShelf>(ctx, q); }
+
+        static auto get2HighShelf(const ShelfContext& ctx, const double q) {
+            return shelfAt<kHighShelf>(ctx, q);
+        }
+
         static auto get2HighShelf(const double x, const double db, const double q) {
             return get2HighShelf(get2ShelfContext(x, db), q);
         }
+
         static auto get1TiltShelf(const double x, const double db) {
             return firstShelfAt<kTiltShelf>(x, std::exp2(db * kDbToExp2Sqrt));
         }
-        static auto get2TiltShelf(const ShelfContext& ctx, const double q) { return shelfAt<kTiltShelf>(ctx, q); }
+
+        static auto get2TiltShelf(const ShelfContext& ctx, const double q) {
+            return shelfAt<kTiltShelf>(ctx, q);
+        }
+
         static auto get2TiltShelf(const double x, const double db, const double q) {
             return get2TiltShelf(get2ShelfContext(x, db), q);
         }
@@ -319,17 +367,32 @@ namespace zldsp::filter::ivantsov {
             cache[2] = a.l * inv_q2;
             cache[3] = a.n * inv_q2;
         }
+
         static auto get2PeakWithCache(const double g, const double* cache) {
-            return peak(g * g, cache[0], cache[1], cache[2], cache[3]);
+            const auto y = cache[0], y2 = cache[1], l = cache[2], n = cache[3], linear = g * g;
+            const auto num = dampedFactor(y, y2, l * linear, n * linear);
+            // scale the denominator by g to reuse the cached l and n without a reciprocal
+            const auto den = reciprocalFactor(g, g * y, l, n);
+            if constexpr (svf) {
+                // restore the SVF coordinates using v / sqrt(g*v) = sqrt(v/g)
+                const auto v = den.nyquist, lead = den.leading(), root = std::sqrt(g * v);
+                const auto inv = 1.0 / (lead * root), inv_root = lead * inv;
+                return std::array<double, 5>{0.5 * num.leading(), (2.0 * g * root) * inv,
+                                             v * inv_root, g * num.nyquist * inv_root, 1.0};
+            } else {
+                return second(num, den, g);
+            }
         }
 
         template <FilterType type>
         static auto get1PreparedShelf(const double g, const double* warp) {
             return firstShelf<type>(g, warp[0], warp[1]);
         }
+
         template <FilterType type>
         static auto get2PreparedShelf(const double g, const double* warp, const double* damping) {
-            return shelf<type>(g, {warp[0], warp[1], damping[0], damping[1]});
+            // use unit-DC factors to match the SIMD path and let callers hoist 1/g across the bank
+            return unitDCShelf<type>(g, {warp[0], warp[1], damping[0], damping[1]});
         }
     };
 }

@@ -33,10 +33,32 @@ namespace zldsp::filter::ivantsov {
         double r0, s0;
     };
 
+    // fit t*cot(pi*t/2)/(1 - t^2) in t^2 for t = 2*f0/fs in (0, 1]
+    // factor out the pole at DC and the zero at Nyquist
+    inline double cotSquared(const double t) {
+        const double z = t * t;
+        const double p = 0.6366197723675814 + z * (-0.1002190373987742 + z * (0.003453818980786812
+                       + z * (-1.930007112695314e-5 - 4.976543227203295e-8 * z)));
+        const double q = 1.0 + z * (-0.33495666239680266 + z * (0.0226485337561221
+                       - 0.00035234184242549947 * z));
+        const double cot = (1.0 - t) * (1.0 + t) * p / (t * q);
+        return cot * cot;
+    }
+
+    // fit 4/(pi*t)^2 - cot^2(pi*t/2) directly to avoid cancellation at DC
+    inline double highPassS(const double t) {
+        const double z = t * t;
+        const double p = 2.0 / 3.0 + z * (-0.5899951634304239 + z * (0.1316087457738801
+                       + z * (-0.011007203190926138 + z * (0.0003080496268656112
+                       - 1.4819948715436831e-8 * z))));
+        const double q = 1.0 + z * (-0.6382526351184019 + z * (0.13656659625645318
+                       + z * (-0.011110962147011696 + 0.0003087767388308614 * z)));
+        return p / q;
+    }
+
     inline double getWrappingR0(const double w0) {
         if (w0 <= kBridgeStart) {
-            const auto t = std::tan(kPi * w0);
-            return kS0 + 1.0 / (t * t);
+            return kS0 + cotSquared(2.0 * w0);
         }
         if (w0 >= kBridgeEnd) {
             const auto px = kPi * w0;
@@ -47,21 +69,12 @@ namespace zldsp::filter::ivantsov {
             + t * (-0.048536290048622796 + t * 0.024798795672275109));
     }
 
-    inline double getWrappingW2(const double w0) {
-        return kPiSq * getWrappingR0(w0);
-    }
-
     // eq. (2.11): exact DC slope R0 = 1/(pi*x)^2, smooth across Nyquist
     inline BaseMap getHighPassBaseMap(const double w0) {
         const auto px = kPi * w0;
-        const auto z = px * px;
-        const auto r0 = 1.0 / z;
-        if (w0 < 1e-3) {
-            return {r0, (2.0 / 3.0) - z * ((1.0 / 15.0) + z * (2.0 / 189.0))};
-        }
+        const auto r0 = 1.0 / (px * px);
         if (w0 <= kHpBridgeStart) {
-            const auto t = std::tan(px);
-            return {r0, r0 - 1.0 / (t * t)};
+            return {r0, highPassS(2.0 * w0)};
         }
         if (w0 >= kHpBridgeEnd) {
             return {r0, kS0HpInf};
@@ -120,6 +133,37 @@ namespace zldsp::filter::ivantsov {
         double r, s, l, n;
     };
 
+    struct NotchShape {
+        double y, l, n, middle;
+    };
+
+    // squared detuning = (cot^2(pi*f/fs) + y)^2 / (L*cot^2(pi*f/fs) + N)
+    // store y directly to preserve the null when R and S nearly coincide
+    inline NotchShape notchShape(const double x) {
+        // limit the slow pole's time constant to about 24 ms at 48 kHz for Qs = 1 at Nyquist
+        constexpr double floor = 1.0e-7;
+        constexpr auto p = kNotchProfile;
+        const double t = 2.0 * x;
+        if (t < 1.0) {
+            const double a = cotSquared(t), v = 1.0 - t;
+            const double l = a + kS0 + t * t * (kNotchL0 - kS0 + v * (kNotchL1 + v * (p.l2 + v * p.l3)));
+            // N - floor scales with cot^2(pi*f0/fs) to restore the upper skirt near Nyquist
+            const double n = floor + a * (kS0 + t * t * (p.n0 + v * (p.n1 + v * p.n2)));
+            return {-a, l, n, 0.0};
+        }
+        // match L and its slope at t = 1, with L ~ C/t^2 as t grows
+        constexpr double c = kS0HpInf, d = 4.0 * kNotchL0 - 2.0 * kS0 - kNotchL1;
+        constexpr double e = 12.0, f = c - kNotchL0 - d - e;
+        const double u = 1.0 / t, v = 1.0 - u;
+        // fade sqrt(y) so the middle numerator term has zero slope at the join
+        const double w = std::min(1.0, v * 0x1p18);
+        const double b = (2.0 / kPi + 0.875 * u) * v * (w * (2.0 - w));
+        const double g = u * (3.0 - 2.0 * u);
+        const double l = u * u * (kNotchL0 + v * (d + v * (e + v * f)));
+        const double n = u * u * (v * v * (c * c + 0.75 * u) + floor * g * g);
+        return {b * b, l, n, 2.0 * b};
+    }
+
     // bounded order coordinate in [-1/3, 1): -1/3 at n=1, 0 at n=2, 1/3 at n=4
     constexpr double orderCoord(const std::size_t order) noexcept {
         const double n = static_cast<double>(order);
@@ -129,20 +173,10 @@ namespace zldsp::filter::ivantsov {
     // shelf bank cache stores shared (R, S) followed by (L/Q^2, N/Q^2) per section
     constexpr std::size_t shelfBankCacheSize(const std::size_t sections) { return 2 + 2 * sections; }
 
-    // smooth split preserves R0 - S0 for d > 0 and R0 / S0 for d < 0
-    inline WarpContext makeWarpFromSw(const BaseMap base, const double sw,
-                                      const double t2 = 0.0, const double asym = 0.0) {
-        if (sw == 0.0) {
-            return {base.r0, base.s0, t2, asym};
-        }
-        const auto pw = 1.0 + sw;
-        const auto d = base.r0 - base.s0;
-        const auto eps_sq = 1e-6 * base.r0 * base.s0;
-        const auto rad = std::sqrt(d * d + eps_sq);
-        const auto d_pos = d >= 0.0 ? 0.5 * (d + rad) : (0.5 * eps_sq) / (rad - d);
-        const auto r_rem = d >= 0.0 ? (base.r0 * base.s0 - 0.25 * eps_sq) / (0.5 * (base.r0 + base.s0 + rad))
-                                    : base.r0 - d_pos;
-        return {d_pos + r_rem * pw, base.s0 * pw, t2, asym};
+    // use a smooth minimum of R0 and S0 as the weight of sw in R
+    inline double splitWeight(const BaseMap base) {
+        const double d = base.r0 - base.s0;
+        return 0.5 * (base.r0 + base.s0 - std::sqrt(d * d + 1e-6 * base.r0 * base.s0));
     }
 
     inline WarpContext makeWarp(const BaseMap base, const double u, const Field warp_field, const double v_ord = 0.0) {
@@ -151,7 +185,8 @@ namespace zldsp::filter::ivantsov {
         if (warp_field.empty()) {
             return {base.r0, base.s0, t2, asym};
         }
-        return makeWarpFromSw(base, evalField(warp_field, t2, asym, v_ord), t2, asym);
+        const auto sw = evalField(warp_field, t2, asym, v_ord);
+        return {base.r0 + splitWeight(base) * sw, base.s0 + base.s0 * sw, t2, asym};
     }
 
     inline Shape shapeFromWarp(const WarpContext& w, const Profile weights, const double q = 1.0) {
@@ -171,12 +206,6 @@ namespace zldsp::filter::ivantsov {
         return makeShapeFromBase(baseMapAt(x, hp_map), frequencyCoord(x), q, weights, v_ord);
     }
 
-    // legacy zero-weight helper from w2 = pi^2 * R0
-    inline Shape shapeFromW2(const double w2) {
-        const auto r0 = w2 * kInvPiSq;
-        return {r0, kS0, r0, r0 * kS0};
-    }
-
     // minimum-phase taps: [dc + nyquist + middle, 2(dc - nyquist), dc + nyquist - middle]
     struct Factor {
         double dc, nyquist, middle;
@@ -187,6 +216,13 @@ namespace zldsp::filter::ivantsov {
         const auto v = std::sqrt(y2 + n);
         // l bounds cancellation in v + y when y < 0
         return {1.0, v, std::sqrt(std::max(0.0, 2.0 * (v + y) + l))};
+    }
+
+    // scale the reciprocal-gain factor by g before taking either root
+    // y is scaled by g, and l and n are scaled by g^2
+    inline Factor reciprocalFactor(const double g, const double y, const double l, const double n) {
+        const auto v = std::sqrt(y * y + n);
+        return {g, v, std::sqrt(2.0 * g * (v + y) + l)};
     }
 
     inline Factor shelfFactor(const double gain, const double r, const double s, const double l, const double n) {

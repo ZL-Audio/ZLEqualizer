@@ -21,7 +21,7 @@
 #if ZL_ENABLE_FILTER_SCALED_PASS
 namespace zldsp::filter::scaled_pass {
     struct Context {
-        double w{}, root{}, s{}, low_normalization{};
+        double w{}, s{};
     };
 
     struct Factor {
@@ -49,7 +49,7 @@ namespace zldsp::filter::scaled_pass {
         struct DigitalBackend {
             struct FrequencyState {
                 ivantsov::BaseMap base{};
-                double sw_pass{};
+                double dr{}, ds{};
             };
 
             static constexpr bool kScaleDependentContext = true;
@@ -58,55 +58,33 @@ namespace zldsp::filter::scaled_pass {
                 return ivantsov::profile(hp ? kHighPass : kLowPass).warp;
             }
 
-            static Context fromWarp(const ivantsov::WarpContext w) {
-                return {w.r, std::sqrt(w.r), w.s, 1.0 / (1.0 + std::sqrt(w.s))};
-            }
-            static Context fromShape(const ivantsov::Shape a) {
-                return {a.r, std::sqrt(a.r), a.s, 1.0 / (1.0 + std::sqrt(a.s))};
-            }
             static FrequencyState getFrequencyState(const double w0, const bool hp, const size_t order) {
                 const auto base = ivantsov::baseMapAt(w0, hp);
                 const auto w = warp(hp);
-                if (w.empty()) { return {base, 0.0}; }
+                if (w.empty()) { return {base}; }
                 const auto u = ivantsov::frequencyCoord(w0);
                 const auto t2 = ivantsov::localizedTermFromU(u);
                 const auto asym = 2.0 * u - 1.0;
-                return {base, ivantsov::evalField(w, t2, asym, ivantsov::orderCoord(order))};
+                const auto sw = ivantsov::evalField(w, t2, asym, ivantsov::orderCoord(order));
+                return {base, ivantsov::splitWeight(base) * sw, base.s0 * sw};
             }
-            static Context getContext(const FrequencyState& state, const double scale) {
-                return fromWarp(ivantsov::makeWarpFromSw(state.base, scale * state.sw_pass));
-            }
-            static Context getContext(const double w0, const bool hp, const size_t order = 2,
-                                      const double scale = 1.0) {
-                return getContext(getFrequencyState(w0, hp, order), scale);
-            }
-            static Context getContext(const double w0) { return fromShape(ivantsov::shapeAt(w0, {}, false)); }
 
-            static ivantsov::Shape shape(const Context context) {
-                return {context.w, context.s, context.w, context.w * context.s};
+            static Context getContext(const FrequencyState& state, const double scale) {
+                return {state.base.r0 + scale * state.dr, state.base.s0 + scale * state.ds};
             }
 
             static Factor getFactor(const Context context, const bool hp, const double tau, const double sqrt_tau) {
-                if (!hp) {
-                    const auto r = std::sqrt(context.s + context.w * tau);
-                    const auto inv = context.low_normalization;
-                    return {(1.0 + r) * inv, (1.0 - r) * inv, 2.0 * inv, 2.0 * r * inv};
-                }
-                const auto v = sqrt_tau / context.root;
-                const auto r = std::sqrt(1.0 + context.s * v * v);
-                return {r + v, v - r, 2.0 * v, 2.0 * r};
+                const auto d = hp ? sqrt_tau : 1.0;
+                const auto r = hp ? std::sqrt(context.w + context.s * tau) : std::sqrt(context.s + context.w * tau);
+                return {d + r, d - r, 2.0 * d, 2.0 * r};
             }
 
-            static std::array<double, 3> get1Pass(const Context context, const bool hp) {
-                return Coeff::get1Pass(shape(context), hp);
-            }
-
-            static std::array<double, 5> get2Pass(const Context context, const bool hp, const double q) {
-                return Coeff::get2Pass(shape(context), hp, q);
+            static std::array<double, 5> get2Pass(const Context context, bool, const double q) {
+                return Coeff::get2PassDenominator(context.w, context.s, q);
             }
 
             static std::array<double, 5> getPassPeak(const Context context, const double gain, const double q) {
-                return Coeff::getPeak(shape(context), gain, q);
+                return Coeff::getPeak({context.w, context.s, context.w, context.w * context.s}, gain, q);
             }
 
             static std::complex<double> coordinate(const double w) { return std::polar(1.0, -w); }
@@ -118,10 +96,14 @@ namespace zldsp::filter::scaled_pass {
 
     template <>
     struct Backend<IvantsovCoeff> : detail::DigitalBackend<IvantsovCoeff> {
-        static std::array<double, 3> get1ModifiedPass(const Context context,
-                                                      const std::array<double, 3>& native, const Factor factor) {
+        static std::array<double, 3> get1Pass(const Context context, bool) {
             const auto increment = 2.0 / (1.0 + std::sqrt(context.w + context.s));
-            return {increment, native[1] * factor.b0, native[1] * factor.sum};
+            return {increment, 0.5 * increment, 0.0};
+        }
+
+        static std::array<double, 3> get1ModifiedPass(const Context, const std::array<double, 3>& native,
+                                                      const Factor factor) {
+            return {native[0], native[1] * factor.b0, native[1] * factor.sum};
         }
 
         static std::array<double, 5> get2ModifiedPass(const Context, const std::array<double, 5>& native,
@@ -149,6 +131,10 @@ namespace zldsp::filter::scaled_pass {
 
     template <>
     struct Backend<IvantsovSVFCoeff> : detail::DigitalBackend<IvantsovSVFCoeff> {
+        static std::array<double, 3> get1Pass(const Context context, bool) {
+            return {0.5, 2.0 / (1.0 + std::sqrt(context.w + context.s)), 0.0};
+        }
+
         static std::array<double, 3> get1ModifiedPass(const Context, const std::array<double, 3>& native,
                                                       const Factor& factor) {
             return {native[0] * factor.b0, native[1], native[0] * factor.sum};
@@ -192,11 +178,9 @@ namespace zldsp::filter::scaled_pass {
         static FrequencyState getFrequencyState(const double w0, bool = false, size_t = 2) {
             return {w0 * ppi};
         }
+
         static Context getContext(const FrequencyState& state, double = 1.0) {
-            return {state.w, state.w};
-        }
-        static Context getContext(const double w0, bool = false, size_t = 2, double = 1.0) {
-            return {w0 * ppi, w0 * ppi};
+            return {state.w};
         }
 
         static Factor getFactor(const Context, const bool hp,
