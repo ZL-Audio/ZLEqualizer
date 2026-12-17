@@ -16,8 +16,8 @@ namespace zlp {
     namespace {
         namespace hn = hwy::HWY_NAMESPACE;
 
-        constexpr double kMinLearnDB = -80.0;
-        const double kMinLearnPower = std::pow(10.0, kMinLearnDB * 0.1);
+        constexpr double kMinAutoDB = -80.0;
+        const double kMinAutoPower = std::pow(10.0, kMinAutoDB * 0.1);
         constexpr double kMinRelativePower = 1e-12; // -120 dB
 
         double getBlockPower(const std::span<double*> channels, const size_t num_samples) {
@@ -212,12 +212,12 @@ namespace zlp {
         }
 
         relative_powers_.fill(0.0);
-        learn_window_samples_ = std::max(size_t{1}, static_cast<size_t>(std::round(0.020 * sample_rate)));
-        const auto window_seconds = static_cast<double>(learn_window_samples_) / sample_rate;
+        auto_window_samples_ = std::max(size_t{1}, static_cast<size_t>(std::round(0.020 * sample_rate)));
+        const auto window_seconds = static_cast<double>(auto_window_samples_) / sample_rate;
         const auto decay = std::pow(0.9, window_seconds);
-        const auto slow_decay = std::pow(0.99, window_seconds);
-        for (auto& state : learn_states_) {
-            state.prepare(decay, slow_decay);
+        for (auto& state : auto_threshold_states_) {
+            state.window = {};
+            state.histogram.setDecay(decay);
         }
 
         analyzer_sender_.prepare(sample_rate, max_num_samples, {2, 2, 2}, 0.1);
@@ -514,22 +514,14 @@ namespace zlp {
 
     void Controller::prepareOneBandDynamics(const size_t i) {
         auto& params = dynamic_parameters_[i];
-        if (params.on.load(std::memory_order::relaxed) && (
-            filter_paras_[i].filter_type == zldsp::filter::kPeak ||
-            filter_paras_[i].filter_type == zldsp::filter::kLowShelf ||
-            filter_paras_[i].filter_type == zldsp::filter::kHighShelf ||
-            filter_paras_[i].filter_type == zldsp::filter::kTiltShelf ||
-            filter_paras_[i].filter_type == zldsp::filter::kFlatTilt ||
-            filter_paras_[i].filter_type == zldsp::filter::kFlatGain)) {
+        if (params.on.load(std::memory_order::relaxed) && zldsp::filter::isGainFilter(filter_paras_[i].filter_type)) {
             // turn on dynamic
             if (c_dynamic_on_[i] != true) {
                 c_dynamic_on_[i] = true;
                 svf_filters_[i].resetDynamic();
                 parallel_filters_[i].resetDynamic();
                 tdf_filters_[i].resetDynamic();
-                side_filters_[i].reset();
-                dynamic_side_handlers_[i].reset();
-                relative_powers_[i] = 0.0;
+                resetDetector(i);
                 to_update_correction_indices_ = true;
 
                 updateSideFilterParameters(i);
@@ -627,34 +619,18 @@ namespace zlp {
         }
     }
 
-    void Controller::LearnState::prepare(const double decay, const double slow_decay) {
+    void Controller::AutoThresholdState::reset() {
         window = {};
-        histogram.setDecay(decay);
-        slow_histogram.setDecay(slow_decay);
-    }
-
-    void Controller::LearnState::reset() {
-        window = {};
-        threshold = kUnlearnedThreshold;
-        knee = kMinKnee;
+        threshold = kInvalidThreshold;
+        knee = kMinAutoKnee;
         histogram.reset();
-        slow_histogram.reset();
     }
 
     void Controller::resetDetector(const size_t i) {
         side_filters_[i].reset();
         dynamic_side_handlers_[i].reset();
         relative_powers_[i] = 0.0;
-        if (c_dynamic_th_learn_[i]) {
-            resetLearn(i);
-        }
-    }
-
-    void Controller::resetLearn(const size_t i) {
-        learn_states_[i].reset();
-        dynamic_side_handlers_[i].setKnee<false>(LearnState::kMinKnee);
-        dynamic_side_handlers_[i].setThreshold(0.0);
-        learned_thresholds_[i].store(kUnlearnedThreshold, std::memory_order::relaxed);
+        dynamic_parameters_[i].reset_auto_threshold.signal();
     }
 
     void Controller::prepareDynamicParameters() {
@@ -672,22 +648,33 @@ namespace zlp {
             if (side_lrms == kMid || side_lrms == kSide) {
                 is_side_ms_on_ = true;
             }
-            if (params.threshold_update.check()) {
-                if (params.reset_learn.check()) {
-                    resetLearn(i);
-                }
-                c_dynamic_th_relative_[i] = params.relative.load(std::memory_order::relaxed);
-                if (!c_dynamic_th_relative_[i]) {
+            const auto reset_auto = params.reset_auto_threshold.check();
+            if (params.threshold_update.check() || reset_auto) {
+                const auto relative = params.relative.load(std::memory_order::relaxed);
+                const auto automatic = params.automatic.load(std::memory_order::relaxed);
+                if (!relative) {
                     relative_powers_[i] = 0.0;
                 }
-                c_dynamic_th_learn_[i] = params.learn.load(std::memory_order::relaxed);
-                c_dynamic_threshold_[i] = params.threshold.load(std::memory_order::relaxed);
-                if (c_dynamic_th_learn_[i]) {
-                    c_dynamic_threshold_[i] += 40.0;
+                auto& handler = dynamic_side_handlers_[i];
+                if (!automatic) {
+                    if (!relative) {
+                        const auto threshold = params.absolute_threshold.load(std::memory_order::relaxed);
+                        handler.setThreshold<false>(threshold);
+                    }
+                    handler.setKnee(params.knee.load(std::memory_order::relaxed));
                 } else {
-                    dynamic_side_handlers_[i].setThreshold<false>(c_dynamic_threshold_[i]);
-                    dynamic_side_handlers_[i].setKnee(params.knee.load(std::memory_order::relaxed));
+                    auto& state = auto_threshold_states_[i];
+                    if (reset_auto || !c_dynamic_th_auto_[i] || relative != c_dynamic_th_relative_[i]) {
+                        state.reset();
+                        handler.setThreshold<false>(0.0);
+                    }
+                    c_knee_scale_[i] = params.knee_scale.load(std::memory_order::relaxed);
+                    handler.setKnee(state.knee * c_knee_scale_[i]);
                 }
+                c_dynamic_th_relative_[i] = relative;
+                c_dynamic_th_auto_[i] = automatic;
+                c_relative_threshold_[i] = params.relative_threshold.load(std::memory_order::relaxed);
+                c_threshold_offset_[i] = params.offset.load(std::memory_order::relaxed);
             }
             if (params.ar_update.check()) {
                 auto& follower{dynamic_side_handlers_[i].getFollower()};
@@ -1038,7 +1025,7 @@ namespace zlp {
         const auto input = std::isfinite(block_power) ? block_power : 0.0;
         auto& power = relative_powers_[i];
         // start from the first valid block after reset or silence
-        const auto floor = c_dynamic_th_learn_[i] ? kMinLearnPower : kMinRelativePower;
+        const auto floor = c_dynamic_th_auto_[i] ? kMinAutoPower : kMinRelativePower;
         const auto previous = power > floor ? power : input;
         const auto decay = std::exp(-static_cast<double>(num_samples) / (kTimeSeconds * sample_rate_));
         power = previous * decay + input * (1.0 - decay);
@@ -1046,9 +1033,9 @@ namespace zlp {
         return zldsp::chore::squareGainToDecibels(std::max(0.5 * (previous + power), kMinRelativePower));
     }
 
-    double Controller::LearnState::LearnWindow::getLevel(const bool relative) const {
+    double Controller::AutoThresholdState::Window::getLevel(const bool relative) const {
         if (num_samples == 0) {
-            return kUnlearnedThreshold;
+            return kInvalidThreshold;
         }
         const auto count = static_cast<double>(num_samples);
         const auto side = zldsp::chore::squareGainToDecibels(side_sum_sqr / count);
@@ -1059,20 +1046,20 @@ namespace zlp {
             return std::abs(db - edge) < 1.0e-9 ? edge : db;
         };
         const auto level = snap(side - total);
-        if (!std::isfinite(level) || snap(side) <= -120.0 || snap(total) <= kMinLearnDB || level <= kMinLearnDB) {
-            return kUnlearnedThreshold;
+        if (!std::isfinite(level) || snap(side) <= -120.0 || snap(total) <= kMinAutoDB || level <= kMinAutoDB) {
+            return kInvalidThreshold;
         }
         return std::min(level, 0.0);
     }
 
-    void Controller::processLearn(const size_t i, const std::span<double*> side_pointers, const size_t num_samples) {
-        auto& state = learn_states_[i];
+    void Controller::processAutoThreshold(const size_t i, const std::span<double*> side_pointers, const size_t num_samples) {
+        auto& state = auto_threshold_states_[i];
         auto& window = state.window;
         const bool relative = c_dynamic_th_relative_[i];
         double block_sum_sqr = 0.0;
         bool updated = false;
         for (size_t start = 0; start < num_samples;) {
-            const auto count = std::min(num_samples - start, learn_window_samples_ - window.num_samples);
+            const auto count = std::min(num_samples - start, auto_window_samples_ - window.num_samples);
             for (size_t chan = 0; chan < side_pointers.size(); ++chan) {
                 window.side_sum_sqr += zldsp::vector::sum_sqr(side_buffer_.channels[chan] + start, count);
                 if (relative) {
@@ -1083,43 +1070,42 @@ namespace zlp {
             }
             start += count;
             window.num_samples += count;
-            if (window.num_samples == learn_window_samples_) {
+            if (window.num_samples == auto_window_samples_) {
                 const auto level = window.getLevel(relative);
                 window = {};
                 if (std::isfinite(level)) {
                     state.histogram.push(level);
-                    state.slow_histogram.push(level);
                     updated = true;
                 }
             }
         }
 
         if (updated) {
-            state.slow_histogram.getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
-            learned_knees_[i].store(std::max(0.5 * (hist_results_[2] - hist_results_[0]), 2.0),
-                                    std::memory_order::relaxed);
-            learned_thresholds_[i].store(hist_results_[1], std::memory_order::release);
-
-            state.histogram.getPercentiles(hist_percentiles_, hist_target_temp_, hist_results_);
-            state.threshold = hist_results_[1];
-            state.knee = std::max(0.5 * (hist_results_[2] - hist_results_[0]), LearnState::kMinKnee);
+            std::array percentiles{0.1, 0.5, 0.9};
+            std::array<double, 3> targets{}, results{};
+            state.histogram.getPercentiles(percentiles, targets, results);
+            state.threshold = results[1];
+            state.knee = std::clamp(0.5 * (results[2] - results[0]), kMinAutoKnee,
+                                    static_cast<double>(PKneeW::kRange.end));
         }
 
-        // use the partial window for auto-threshold until the first valid window
-        auto threshold = std::isfinite(state.threshold) ? state.threshold : window.getLevel(relative);
+        double total = 0.0;
         if (relative) {
             const auto power = block_sum_sqr / static_cast<double>(num_samples);
-            const auto total = updateRelativeLevel(i, power, num_samples);
-            if (!std::isfinite(power) || power <= kMinLearnPower) {
+            total = updateRelativeLevel(i, power, num_samples);
+            if (!std::isfinite(power) || power <= kMinAutoPower) {
                 return;
             }
-            threshold += total;
         }
-        if (!std::isfinite(threshold)) {
+        // use the partial window for auto-threshold until the first valid window
+        const auto level = std::isfinite(state.threshold) ? state.threshold : window.getLevel(relative);
+        if (!std::isfinite(level)) {
             return;
         }
-        dynamic_side_handlers_[i].setKnee<false>(state.knee);
-        dynamic_side_handlers_[i].setThreshold(threshold + c_dynamic_threshold_[i]);
+        // apply the offset before adding the broadband reference
+        const auto threshold = std::clamp(level + c_threshold_offset_[i], kMinAutoDB, 0.0) + total;
+        dynamic_side_handlers_[i].setKnee<false>(state.knee * c_knee_scale_[i]);
+        dynamic_side_handlers_[i].setThreshold(threshold);
     }
 
     template <bool bypass, bool dynamic_on, bool dynamic_bypass, bool is_parallel, typename DynamicFilterArrayType>
@@ -1148,17 +1134,14 @@ namespace zlp {
                     zldsp::vector::copy(solo[chan], side_copy[0], num_samples);
                 }
             }
-            if (c_dynamic_th_learn_[i]) {
-                processLearn(i, side_pointers, num_samples);
-            } else {
-                if (c_editor_on_) {
-                    const auto level = zldsp::chore::squareGainToDecibels(getBlockPower(side_copy, num_samples));
-                    dynamic_side_loudness_display_[i].store(level, std::memory_order::relaxed);
-                }
-                if (c_dynamic_th_relative_[i]) {
-                    const auto total = updateRelativeLevel(i, getBlockPower(side_pointers, num_samples), num_samples);
-                    dynamic_side_handlers_[i].setThreshold(total + c_dynamic_threshold_[i]);
-                }
+            if (c_dynamic_th_auto_[i]) {
+                processAutoThreshold(i, side_pointers, num_samples);
+            } else if (c_dynamic_th_relative_[i]) {
+                const auto total = updateRelativeLevel(i, getBlockPower(side_pointers, num_samples), num_samples);
+                dynamic_side_handlers_[i].setThreshold(total + c_relative_threshold_[i]);
+            } else if (c_editor_on_) {
+                const auto level = zldsp::chore::squareGainToDecibels(getBlockPower(side_copy, num_samples));
+                dynamic_side_loudness_display_[i].store(level, std::memory_order::relaxed);
             }
         }
         // process the actual filter

@@ -51,6 +51,12 @@ namespace zlpanel {
         return static_cast<int>(std::round(font_size * kSmallSliderWidthScale));
     }
 
+    inline int getDynamicPanelWidth(const float font_size) {
+        const auto padding = getPaddingSize(font_size);
+        const auto slider_width = getSliderWidth(font_size);
+        return 5 * padding + 2 * (padding / 2) + 2 * (slider_width + getSmallSliderWidth(font_size)) + slider_width / 2;
+    }
+
     inline int getTopPanelHeight(const float font_size) {
         return 2 * (getPaddingSize(font_size) / 2) + getButtonSize(font_size);
     }

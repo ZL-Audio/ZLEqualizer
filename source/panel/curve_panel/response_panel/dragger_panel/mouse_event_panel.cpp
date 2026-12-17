@@ -136,9 +136,8 @@ namespace zlpanel {
             updateValue(para, para->convertTo0to1(values[i]));
         }
         if (dynamic_on) {
-            // start learning with a zero threshold offset
-            auto* threshold = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + suffix);
-            updateValue(threshold, threshold->getDefaultValue());
+            // reset the thresholds when reusing a band slot
+            band_helper::resetThresholds(p_ref_, suffix);
         }
         band_helper::turnOnOffDynamic(p_ref_, base_, band_idx, dynamic_on, max_db);
         // enable the recycled slot only after its parameters are ready

@@ -55,12 +55,7 @@ namespace zlpanel {
     }
 
     int ExtraDynamicPanel::getIdealWidth() const {
-        const auto font_size = base_.gui.getFontSize();
-        const auto slider_width = getSliderWidth(font_size);
-        const auto small_slider_width = getSmallSliderWidth(font_size);
-        const auto padding = getPaddingSize(font_size);
-
-        return 5 * padding + 2 * (padding / 2) + 2 * slider_width + 2 * small_slider_width;
+        return getDynamicPanelWidth(base_.gui.getFontSize());
     }
 
     void ExtraDynamicPanel::resized() {

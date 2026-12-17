@@ -40,11 +40,11 @@ namespace zlpanel {
             zlp::PFilterStatus::kID,
             zlp::POrder::kID, zlp::PLRMode::kID,
             zlp::PDynamicBypass::kID, zlp::PSideLRMode::kID,
-            zlp::PKneeW::kID
+            zlp::PKneeW::kID, zlp::PAutoKneeScale::kID
         };
 
         static constexpr std::array kShiftIDs{
-            zlp::PThreshold::kID, zlp::PKneeW::kID
+            zlp::PAbsoluteThreshold::kID, zlp::PRelativeThreshold::kID, zlp::PAutoThresholdOffset::kID
         };
 
         zlchore::thread::Notifier whole_to_update_{};

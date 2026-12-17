@@ -88,13 +88,16 @@ namespace zlaccessibility {
         AccessibleGroup dynamic_group_{"Dynamic EQ Controls"};
         AccessibleSlider target_gain_slider_;
         juce::ToggleButton dyn_bypass_button_;
-        juce::ToggleButton dyn_auto_button_;
-        juce::ToggleButton dyn_relative_button_;
+        juce::ComboBox reference_box_;
+        juce::ComboBox mode_box_;
         juce::ComboBox side_stereo_box_;
         juce::ToggleButton side_link_button_;
         juce::ToggleButton side_solo_button_;
         AccessibleSlider threshold_slider_;
+        AccessibleSlider relative_threshold_slider_;
+        AccessibleSlider offset_slider_;
         AccessibleSlider knee_slider_;
+        AccessibleSlider knee_scale_slider_;
         AccessibleSlider attack_slider_;
         AccessibleSlider release_slider_;
         juce::ComboBox side_type_box_;
@@ -124,12 +127,15 @@ namespace zlaccessibility {
         zlgui::attachment::SliderAttachment<true> q_attach_;
 
         zlgui::attachment::ButtonAttachment<true> dyn_bypass_attach_;
-        zlgui::attachment::ButtonAttachment<true> dyn_auto_attach_;
-        zlgui::attachment::ButtonAttachment<true> dyn_relative_attach_;
+        zlgui::attachment::ComboBoxAttachment<true> reference_attach_;
+        zlgui::attachment::ComboBoxAttachment<true> mode_attach_;
         zlgui::attachment::ComboBoxAttachment<true> side_stereo_attach_;
         zlgui::attachment::ButtonAttachment<true> side_link_attach_;
         zlgui::attachment::SliderAttachment<true> threshold_attach_;
+        zlgui::attachment::SliderAttachment<true> relative_threshold_attach_;
+        zlgui::attachment::SliderAttachment<true> offset_attach_;
         zlgui::attachment::SliderAttachment<true> knee_attach_;
+        zlgui::attachment::SliderAttachment<true> knee_scale_attach_;
         zlgui::attachment::SliderAttachment<true> attack_attach_;
         zlgui::attachment::SliderAttachment<true> release_attach_;
         zlgui::attachment::ComboBoxAttachment<true> side_type_attach_;
@@ -151,7 +157,6 @@ namespace zlaccessibility {
         int cached_ftype_{-1};
         int cached_slope_{-1};
         int cached_side_ftype_{-1};
-        bool cached_dynamic_on_{false};
         bool syncing_{false};
         juce::String last_summary_;
 

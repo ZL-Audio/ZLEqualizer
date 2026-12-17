@@ -18,8 +18,8 @@ namespace zlpanel {
     }
 
     void SideLoudnessDisplayPanel::paint(juce::Graphics& g) {
-        const auto clipped_loudness = zlp::PThreshold::kRange.getRange().clipValue(loudness_);
-        const auto loudness_p = zlp::PThreshold::convertTo01(clipped_loudness);
+        const auto clipped_loudness = zlp::PAbsoluteThreshold::kRange.getRange().clipValue(loudness_);
+        const auto loudness_p = zlp::PAbsoluteThreshold::convertTo01(clipped_loudness);
         if (!meter_mask_.isEmpty()) {
             g.reduceClipRegion(meter_mask_);
         }
@@ -31,24 +31,10 @@ namespace zlpanel {
         lookAndFeelChanged();
     }
 
-    void SideLoudnessDisplayPanel::updateBand() {
-        if (base_.getSelectedBand() < zlp::kBandNum) {
-            const auto band_s = std::to_string(base_.getSelectedBand());
-            dynamic_learn_on_ = p_ref_.parameters_.getRawParameterValue(zlp::PDynamicLearn::kID + band_s);
-        } else {
-            dynamic_learn_on_ = nullptr;
-        }
-    }
-
     void SideLoudnessDisplayPanel::repaintCallBack() {
         if (const auto band = base_.getSelectedBand(); band < zlp::kBandNum && isVisible()) {
             loudness_ = static_cast<float>(p_ref_.getController().getSideLoudness(band));
         }
-    }
-
-    void SideLoudnessDisplayPanel::repaintCallBackSlow(const bool dynamic_active) {
-        setVisible(dynamic_active && dynamic_learn_on_ != nullptr
-                   && dynamic_learn_on_->load(std::memory_order::relaxed) < .5f);
     }
 
     void SideLoudnessDisplayPanel::lookAndFeelChanged() {

@@ -45,6 +45,11 @@ namespace zldsp::filter {
         return isLowPass(type) || isHighPass(type);
     }
 
+    inline constexpr bool isGainFilter(const FilterType type) {
+        return type == kPeak || type == kLowShelf || type == kHighShelf
+            || type == kTiltShelf || type == kFlatTilt || type == kFlatGain;
+    }
+
     enum FilterStructure {
         kIIR, kSVF, kParallel
     };

@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <limits>
 #include <mutex>
 
@@ -93,6 +92,17 @@ namespace zlp {
             to_update_.signal();
         }
 
+        void setFilterType(const size_t idx, const zldsp::filter::FilterType type) {
+            auto& filter = emptys_[idx];
+            const auto previous = filter.getFilterType();
+            filter.setFilterType(type);
+            if (zldsp::filter::isGainFilter(previous) != zldsp::filter::isGainFilter(type)) {
+                dynamic_parameters_[idx].reset_auto_threshold.signal();
+            }
+            empty_update_flags_[idx].signal();
+            to_update_.signal();
+        }
+
         void setPassScaleON(const size_t idx, const bool pass_scale_on) {
             pass_scale_on_[idx].store(pass_scale_on, std::memory_order::relaxed);
             empty_update_flags_[idx].signal();
@@ -117,7 +127,11 @@ namespace zlp {
         }
 
         void setDynamicON(const size_t idx, const bool dynamic_on) {
-            dynamic_parameters_[idx].on.store(dynamic_on, std::memory_order::relaxed);
+            auto& params = dynamic_parameters_[idx];
+            const auto previous = params.on.exchange(dynamic_on, std::memory_order::relaxed);
+            if (dynamic_on != previous) {
+                params.reset_auto_threshold.signal();
+            }
             to_update_dynamic_.signal();
             to_update_.signal();
         }
@@ -129,34 +143,48 @@ namespace zlp {
 
         void setDynamicRelative(const size_t idx, const bool is_relative) {
             auto& params = dynamic_parameters_[idx];
-            if (params.relative.exchange(is_relative, std::memory_order::relaxed) != is_relative
-                && params.learn.load(std::memory_order::relaxed)) {
-                learned_thresholds_[idx].store(kUnlearnedThreshold, std::memory_order::relaxed);
-                params.reset_learn.signal();
+            if (params.relative.exchange(is_relative, std::memory_order::relaxed) != is_relative) {
+                params.reset_auto_threshold.signal();
             }
             params.threshold_update.signal();
             to_update_.signal();
         }
 
         void setSideLRMS(const size_t idx, const FilterStereo stereo) {
-            dynamic_parameters_[idx].side_lrms.store(stereo, std::memory_order::relaxed);
+            auto& params = dynamic_parameters_[idx];
+            if (params.side_lrms.exchange(stereo, std::memory_order::relaxed) != stereo) {
+                params.reset_auto_threshold.signal();
+            }
             to_update_.signal();
         }
 
-        void setDynamicLearn(const size_t idx, const bool is_learn) {
+        void setDynamicAuto(const size_t idx, const bool automatic) {
             auto& params = dynamic_parameters_[idx];
-            const auto previous = params.learn.exchange(is_learn, std::memory_order::relaxed);
-            if (is_learn && !previous) {
-                learned_thresholds_[idx].store(kUnlearnedThreshold, std::memory_order::relaxed);
-                params.reset_learn.signal();
+            const auto previous = params.automatic.exchange(automatic, std::memory_order::relaxed);
+            if (automatic != previous) {
+                params.reset_auto_threshold.signal();
             }
             params.threshold_update.signal();
             to_update_.signal();
         }
 
-        void setDynamicThreshold(const size_t idx, const double threshold) {
+        void setDynamicAbsoluteThreshold(const size_t idx, const double threshold) {
             auto& params = dynamic_parameters_[idx];
-            params.threshold.store(threshold, std::memory_order::relaxed);
+            params.absolute_threshold.store(threshold, std::memory_order::relaxed);
+            params.threshold_update.signal();
+            to_update_.signal();
+        }
+
+        void setDynamicRelativeThreshold(const size_t idx, const double threshold) {
+            auto& params = dynamic_parameters_[idx];
+            params.relative_threshold.store(threshold, std::memory_order::relaxed);
+            params.threshold_update.signal();
+            to_update_.signal();
+        }
+
+        void setDynamicThresholdOffset(const size_t idx, const double offset) {
+            auto& params = dynamic_parameters_[idx];
+            params.offset.store(offset, std::memory_order::relaxed);
             params.threshold_update.signal();
             to_update_.signal();
         }
@@ -164,6 +192,13 @@ namespace zlp {
         void setDynamicKnee(const size_t idx, const double knee) {
             auto& params = dynamic_parameters_[idx];
             params.knee.store(knee, std::memory_order::relaxed);
+            params.threshold_update.signal();
+            to_update_.signal();
+        }
+
+        void setDynamicKneeScale(const size_t idx, const double scale) {
+            auto& params = dynamic_parameters_[idx];
+            params.knee_scale.store(scale, std::memory_order::relaxed);
             params.threshold_update.signal();
             to_update_.signal();
         }
@@ -228,14 +263,6 @@ namespace zlp {
 
         auto& getAnalyzerSender() {
             return analyzer_sender_;
-        }
-
-        double getLearnedThreshold(const size_t idx) const {
-            return learned_thresholds_[idx].load(std::memory_order::acquire);
-        }
-
-        double getLearnedKnee(const size_t idx) const {
-            return learned_knees_[idx].load(std::memory_order::relaxed);
         }
 
         std::array<zlchore::thread::Notifier, kBandNum>& getEmptyUpdateFlags() {
@@ -526,9 +553,9 @@ namespace zlp {
         struct DynamicParameters {
             std::atomic<bool> on{}, bypass{};
             std::atomic<FilterStereo> side_lrms{FilterStereo::kStereo};
-            std::atomic<bool> relative{}, learn{};
-            std::atomic<double> threshold{}, knee{};
-            zlchore::thread::Notifier threshold_update{}, reset_learn{};
+            std::atomic<bool> relative{}, automatic{};
+            std::atomic<double> absolute_threshold{}, relative_threshold{}, offset{}, knee{}, knee_scale{1.0};
+            zlchore::thread::Notifier threshold_update{}, reset_auto_threshold{};
             std::atomic<double> attack{}, release{};
             zlchore::thread::Notifier ar_update{};
             std::atomic<double> smooth{}, rms_length{}, rms_mix{};
@@ -543,43 +570,31 @@ namespace zlp {
         std::array<FilterStereo, kBandNum> c_side_lrms_{};
         bool is_side_ms_on_{false};
         std::array<bool, kBandNum> c_dynamic_th_relative_{};
-        std::array<bool, kBandNum> c_dynamic_th_learn_{};
-        std::array<double, kBandNum> c_dynamic_threshold_{};
+        std::array<bool, kBandNum> c_dynamic_th_auto_{};
+        std::array<double, kBandNum> c_relative_threshold_{}, c_threshold_offset_{}, c_knee_scale_{};
         // broadband reference for manual and auto relative thresholds
         std::array<double, kBandNum> relative_powers_{};
         // dynamic auto-threshold
-        static constexpr double kUnlearnedThreshold = std::numeric_limits<double>::quiet_NaN();
-        struct LearnState {
-            static constexpr double kMinKnee = 5.0;
-
-            struct LearnWindow {
+        static constexpr double kMinAutoKnee = 5.0;
+        static constexpr double kInvalidThreshold = std::numeric_limits<double>::quiet_NaN();
+        struct AutoThresholdState {
+            struct Window {
                 size_t num_samples{};
                 double side_sum_sqr{}, total_sum_sqr{};
 
                 double getLevel(bool relative) const;
             };
 
-            LearnWindow window{};
-            double threshold{kUnlearnedThreshold};
-            double knee{kMinKnee};
+            Window window{};
+            double threshold{kInvalidThreshold};
+            double knee{kMinAutoKnee};
             zldsp::histogram::Histogram<double> histogram{-80.0, 0.0, 80};
-            zldsp::histogram::Histogram<double> slow_histogram{-80.0, 0.0, 80};
-
-            void prepare(double decay, double slow_decay);
 
             void reset();
         };
 
-        size_t learn_window_samples_{1};
-        std::array<LearnState, kBandNum> learn_states_{};
-        // shared scratch space for histogram percentiles
-        std::array<double, 3> hist_percentiles_{0.1, 0.5, 0.9};
-        std::array<double, 3> hist_target_temp_{};
-        std::array<double, 3> hist_results_{};
-        // learned values for the editor
-        std::array<std::atomic<double>, kBandNum> learned_thresholds_
-            = make_array_of<std::atomic<double>, kBandNum>(kUnlearnedThreshold);
-        std::array<std::atomic<double>, kBandNum> learned_knees_{};
+        size_t auto_window_samples_{1};
+        std::array<AutoThresholdState, kBandNum> auto_threshold_states_{};
         // array to hold dynamic gains
         std::array<std::atomic<double>, kBandNum> current_gains_{};
         std::array<std::atomic<double>, kBandNum> dynamic_side_loudness_display_{};
@@ -683,9 +698,7 @@ namespace zlp {
 
         void resetDetector(size_t i);
 
-        void resetLearn(size_t i);
-
-        void processLearn(size_t i, std::span<double*> side_pointers, size_t num_samples);
+        void processAutoThreshold(size_t i, std::span<double*> side_pointers, size_t num_samples);
 
         void handleAsyncUpdate() override;
 

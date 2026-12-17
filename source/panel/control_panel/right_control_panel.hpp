@@ -45,6 +45,8 @@ namespace zlpanel {
 
         void updateFreqMax(double freq_max);
 
+        const juce::Component& getAbsoluteThresholdSlider() const { return absolute_th_slider_; }
+
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
@@ -55,11 +57,11 @@ namespace zlpanel {
         zlgui::button::ClickButton bypass_button_;
         std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> bypass_attachment_;
 
-        zlgui::button::ClickButton auto_button_;
-        std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> auto_attachment_;
+        zlgui::combobox::CompactCombobox reference_box_;
+        std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> reference_attachment_;
 
-        zlgui::button::ClickButton relative_button_;
-        std::unique_ptr<zlgui::attachment::ButtonAttachment<true>> relative_attachment_;
+        zlgui::combobox::CompactCombobox mode_box_;
+        std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> mode_attachment_;
 
         zlgui::button::ClickButton extra_button_;
 
@@ -75,11 +77,20 @@ namespace zlpanel {
         zlgui::combobox::CompactCombobox slope_box_;
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> slope_attachment_;
 
-        zlgui::slider::CompactLinearSlider<true, true, true> th_slider_;
-        std::unique_ptr<zlgui::attachment::SliderAttachment<true>> th_attachment_;
+        zlgui::slider::CompactLinearSlider<true, true, true> absolute_th_slider_;
+        std::unique_ptr<zlgui::attachment::SliderAttachment<true>> absolute_th_attachment_;
+
+        zlgui::slider::CompactLinearSlider<true, true, true> relative_th_slider_;
+        std::unique_ptr<zlgui::attachment::SliderAttachment<true>> relative_th_attachment_;
+
+        zlgui::slider::CompactLinearSlider<true, true, true> offset_slider_;
+        std::unique_ptr<zlgui::attachment::SliderAttachment<true>> offset_attachment_;
 
         zlgui::slider::CompactLinearSlider<true, true, true> knee_slider_;
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> knee_attachment_;
+
+        zlgui::slider::CompactLinearSlider<true, true, true> knee_scale_slider_;
+        std::unique_ptr<zlgui::attachment::SliderAttachment<true>> knee_scale_attachment_;
 
         zlgui::slider::CompactLinearSlider<true, true, true> attack_slider_;
         std::unique_ptr<zlgui::attachment::SliderAttachment<true>> attack_attachment_;
@@ -103,7 +114,7 @@ namespace zlpanel {
         std::atomic<float>* slope_ptr_{nullptr};
         int c_side_ftype_{-1};
 
-        void turnOnOffAuto();
+        void updateThresholdControls();
 
         void mouseDown(const juce::MouseEvent& event) override;
 

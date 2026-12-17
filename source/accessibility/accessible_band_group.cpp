@@ -63,8 +63,11 @@ namespace zlaccessibility {
           pass_scale_slider_("Pass Scale Amount", UnitKind::kPercent),
           q_slider_("Q", UnitKind::kUnitless),
           target_gain_slider_("Target Gain", UnitKind::kDecibels),
-          threshold_slider_("Threshold", UnitKind::kDecibels),
+          threshold_slider_("Absolute Threshold", UnitKind::kDecibels),
+          relative_threshold_slider_("Relative Threshold", UnitKind::kDecibels),
+          offset_slider_("Auto Threshold Offset", UnitKind::kDecibels),
           knee_slider_("Knee Width", UnitKind::kDecibels),
+          knee_scale_slider_("Auto Knee Scale", UnitKind::kPercent),
           attack_slider_("Attack", UnitKind::kMilliseconds),
           release_slider_("Release", UnitKind::kMilliseconds),
           side_freq_slider_("Sidechain Frequency", UnitKind::kFrequency),
@@ -82,13 +85,16 @@ namespace zlaccessibility {
           pass_scale_attach_(pass_scale_slider_, p.parameters_, zlp::PPassScaleV::kID + band_suffix_, updater_),
           q_attach_(q_slider_, p.parameters_, zlp::PQ::kID + band_suffix_, updater_),
           dyn_bypass_attach_(dyn_bypass_button_, p.parameters_, zlp::PDynamicBypass::kID + band_suffix_, updater_),
-          dyn_auto_attach_(dyn_auto_button_, p.parameters_, zlp::PDynamicLearn::kID + band_suffix_, updater_,
-                           juce::dontSendNotification),
-          dyn_relative_attach_(dyn_relative_button_, p.parameters_, zlp::PDynamicRelative::kID + band_suffix_, updater_),
+          reference_attach_(reference_box_, p.parameters_, zlp::PThresholdReference::kID + band_suffix_, updater_),
+          mode_attach_(mode_box_, p.parameters_, zlp::PThresholdMode::kID + band_suffix_, updater_),
           side_stereo_attach_(side_stereo_box_, p.parameters_, zlp::PSideLRMode::kID + band_suffix_, updater_),
           side_link_attach_(side_link_button_, p.parameters_, zlp::PSideLink::kID + band_suffix_, updater_),
-          threshold_attach_(threshold_slider_, p.parameters_, zlp::PThreshold::kID + band_suffix_, updater_),
+          threshold_attach_(threshold_slider_, p.parameters_, zlp::PAbsoluteThreshold::kID + band_suffix_, updater_),
+          relative_threshold_attach_(relative_threshold_slider_, p.parameters_,
+                                     zlp::PRelativeThreshold::kID + band_suffix_, updater_),
+          offset_attach_(offset_slider_, p.parameters_, zlp::PAutoThresholdOffset::kID + band_suffix_, updater_),
           knee_attach_(knee_slider_, p.parameters_, zlp::PKneeW::kID + band_suffix_, updater_),
+          knee_scale_attach_(knee_scale_slider_, p.parameters_, zlp::PAutoKneeScale::kID + band_suffix_, updater_),
           attack_attach_(attack_slider_, p.parameters_, zlp::PAttack::kID + band_suffix_, updater_),
           release_attach_(release_slider_, p.parameters_, zlp::PRelease::kID + band_suffix_, updater_),
           side_type_attach_(side_type_box_, p.parameters_, zlp::PSideFilterType::kID + band_suffix_, updater_),
@@ -144,7 +150,8 @@ namespace zlaccessibility {
         setupComboBox(stereo_box_, "Stereo Mode", zlp::PLRMode::kChoices, *this);
 
         for (auto* slider : {&freq_slider_, &gain_slider_, &pass_scale_slider_, &q_slider_,
-                             &target_gain_slider_, &threshold_slider_, &knee_slider_, &attack_slider_,
+                             &target_gain_slider_, &threshold_slider_, &relative_threshold_slider_,
+                             &offset_slider_, &knee_slider_, &knee_scale_slider_, &attack_slider_,
                              &release_slider_, &side_freq_slider_, &side_q_slider_,
                              &rms_length_slider_, &rms_mix_slider_, &dyn_smooth_slider_}) {
             slider->setOverlayHost(overlay_host);
@@ -181,31 +188,17 @@ namespace zlaccessibility {
         dynamic_group_.addAndMakeVisible(target_gain_slider_);
 
         setupToggle(dyn_bypass_button_, "Dynamic Bypass", dynamic_group_);
-        setupToggle(dyn_auto_button_, "Dynamic Auto Threshold", dynamic_group_);
-        dyn_auto_button_.onClick = [this]() {
-            if (syncing_) {
-                return;
-            }
-            if (!dyn_auto_button_.getToggleState()) {
-                const auto learned_th = p_ref_.getController().getLearnedThreshold(band_index_);
-                if (std::isfinite(learned_th)) {
-                    auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + band_suffix_);
-                    zlpanel::updateValue(
-                        th_para,
-                        th_para->convertTo0to1(static_cast<float>(learned_th)));
-                    auto* knee_para = p_ref_.parameters_.getParameter(zlp::PKneeW::kID + band_suffix_);
-                    zlpanel::updateValue(
-                        knee_para,
-                        knee_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedKnee(band_index_))));
+        setupComboBox(reference_box_, "Threshold Reference", {"Absolute", "Relative"}, dynamic_group_);
+        setupComboBox(mode_box_, "Threshold Mode", zlp::PThresholdMode::kChoices, dynamic_group_);
+        for (auto* box : {&reference_box_, &mode_box_}) {
+            box->onChange = [this]() {
+                if (!syncing_) {
+                    syncEnableStates();
                 }
-            } else {
-                auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + band_suffix_);
-                zlpanel::updateValue(th_para, th_para->getDefaultValue());
-            }
-        };
-        setupToggle(dyn_relative_button_, "Dynamic Relative", dynamic_group_);
-        setupComboBox(side_stereo_box_, "Sidechain Stereo Mode", zlp::PSideLRMode::kChoices, dynamic_group_);
+            };
+        }
         setupToggle(side_link_button_, "Sidechain Link", dynamic_group_);
+        setupComboBox(side_stereo_box_, "Sidechain Stereo Mode", zlp::PSideLRMode::kChoices, dynamic_group_);
         setupToggle(side_solo_button_, "Sidechain Solo", dynamic_group_);
         side_solo_button_.onClick = [this]() {
             if (syncing_) {
@@ -221,8 +214,14 @@ namespace zlaccessibility {
 
         threshold_slider_.setValueFormatter(formatDecibels);
         dynamic_group_.addAndMakeVisible(threshold_slider_);
+        relative_threshold_slider_.setValueFormatter(formatDecibels);
+        dynamic_group_.addAndMakeVisible(relative_threshold_slider_);
+        offset_slider_.setValueFormatter(formatSignedDecibels);
+        dynamic_group_.addAndMakeVisible(offset_slider_);
         knee_slider_.setValueFormatter(formatDecibels);
         dynamic_group_.addAndMakeVisible(knee_slider_);
+        knee_scale_slider_.setValueFormatter(formatPercent);
+        dynamic_group_.addAndMakeVisible(knee_scale_slider_);
         attack_slider_.setValueFormatter(formatMilliseconds);
         dynamic_group_.addAndMakeVisible(attack_slider_);
         release_slider_.setValueFormatter(formatMilliseconds);
@@ -403,12 +402,25 @@ namespace zlaccessibility {
 
         const auto dynamic_on = gain_enabled && dynamic_on_ref_.load(std::memory_order::relaxed) > 0.5f;
         dynamic_button_.setToggleState(dynamic_on, juce::dontSendNotification);
-        if (dynamic_on != cached_dynamic_on_ || dynamic_group_.isVisible() != dynamic_on) {
-            cached_dynamic_on_ = dynamic_on;
-            dynamic_group_.setVisible(dynamic_on);
-            if (actions_.on_structure_changed) {
-                actions_.on_structure_changed();
+        bool structure_changed = false;
+        const auto set_visible = [&](juce::Component& component, const bool visible) {
+            if (component.isVisible() != visible) {
+                component.setVisible(visible);
+                structure_changed = true;
             }
+        };
+        set_visible(dynamic_group_, dynamic_on);
+        if (dynamic_on) {
+            const auto automatic = mode_box_.getSelectedItemIndex() == 1;
+            const auto relative = reference_box_.getSelectedItemIndex() == 1;
+            set_visible(threshold_slider_, !automatic && !relative);
+            set_visible(relative_threshold_slider_, !automatic && relative);
+            set_visible(offset_slider_, automatic);
+            set_visible(knee_slider_, !automatic);
+            set_visible(knee_scale_slider_, automatic);
+        }
+        if (structure_changed && actions_.on_structure_changed) {
+            actions_.on_structure_changed();
         }
 
         const auto side_ftype = static_cast<int>(std::round(side_ftype_ref_.load(std::memory_order::relaxed)));

@@ -28,9 +28,10 @@ namespace zlp {
 
         static constexpr std::array kIDs{
             PDynamicON::kID, PDynamicBypass::kID,
-            PDynamicLearn::kID, PDynamicRelative::kID,
+            PThresholdMode::kID, PThresholdReference::kID,
             PSideLRMode::kID,
-            PThreshold::kID, PKneeW::kID, PAttack::kID, PRelease::kID,
+            PAbsoluteThreshold::kID, PRelativeThreshold::kID, PAutoThresholdOffset::kID,
+            PKneeW::kID, PAutoKneeScale::kID, PAttack::kID, PRelease::kID,
             PDynamicRMSLength::kID, PDynamicRMSMix::kID, PDynamicSmooth::kID
         };
 

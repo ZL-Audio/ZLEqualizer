@@ -97,8 +97,9 @@ namespace zlpanel {
         addAndMakeVisible(font_label_);
         font_mode_box_.getBox().addListener(this);
         addAndMakeVisible(font_mode_box_);
-        font_scale_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(0.5, 1.0, .01));
-        font_scale_slider_.getSlider().setDoubleClickReturnValue(true, 0.9);
+        font_scale_slider_.getSlider().setNormalisableRange(
+            juce::NormalisableRange<double>(.5, zlstate::PFontScale::kMaxV, .01));
+        font_scale_slider_.getSlider().setDoubleClickReturnValue(true, zlstate::PFontScale::kDefaultV);
         addAndMakeVisible(font_scale_slider_);
         static_font_size_slider_.setInterceptsMouseClicks(false, false);
         addAndMakeVisible(static_font_size_slider_);
@@ -278,7 +279,8 @@ namespace zlpanel {
                 return;
             }
             static_font_size_slider_.setVisible(true);
-            const auto max_font_size = std::floor(static_cast<float>(parent_width_) * kFontSizeOverWidth);
+            const auto max_font_size = std::floor(static_cast<float>(parent_width_) * kFontSizeOverWidth
+                                                  * zlstate::PFontScale::kMaxV);
             const auto min_font_size = std::ceil(static_cast<float>(parent_width_) * kFontSizeOverWidth * .25f);
             static_font_size_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(
                 min_font_size, max_font_size, 0.01));

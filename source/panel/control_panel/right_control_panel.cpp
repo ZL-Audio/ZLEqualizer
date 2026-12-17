@@ -21,12 +21,10 @@ namespace zlpanel {
         bypass_button_(base.gui,
                        juce::Drawable::createFromImageData(BinaryData::bypass_svg, BinaryData::bypass_svgSize),
                        true, tooltip_helper.getToolTipText(multilingual::kBandDynamicBypass)),
-        auto_button_(base.gui,
-                     juce::Drawable::createFromImageData(BinaryData::circle_a_svg, BinaryData::circle_a_svgSize),
-                     true, tooltip_helper.getToolTipText(multilingual::kBandDynamicAuto)),
-        relative_button_(base.gui,
-                         juce::Drawable::createFromImageData(BinaryData::circle_r_svg, BinaryData::circle_r_svgSize),
-                         true, tooltip_helper.getToolTipText(multilingual::kBandDynamicRelative)),
+        reference_box_(zlp::PThresholdReference::kChoices, base.gui,
+                       tooltip_helper.getToolTipText(multilingual::kBandDynamicReference)),
+        mode_box_(zlp::PThresholdMode::kChoices, base.gui,
+                  tooltip_helper.getToolTipText(multilingual::kBandDynamicMode)),
         extra_button_(base.gui,
                       juce::Drawable::createFromImageData(BinaryData::up_arrow_svg, BinaryData::up_arrow_svgSize),
                       true, tooltip_helper.getToolTipText(multilingual::kBandDynamicExtra)),
@@ -42,10 +40,16 @@ namespace zlpanel {
                        "48 dB/oct", "72 dB/oct", "96 dB/oct"
                    }, base.gui,
                    tooltip_helper.getToolTipText(multilingual::kBandDynamicSideFilterSlope)),
-        th_slider_("Threshold", base.gui,
-                   tooltip_helper.getToolTipText(multilingual::kBandDynamicThreshold)),
+        absolute_th_slider_("Threshold", base.gui,
+                            tooltip_helper.getToolTipText(multilingual::kBandDynamicThreshold)),
+        relative_th_slider_("Threshold", base.gui,
+                            tooltip_helper.getToolTipText(multilingual::kBandDynamicThreshold)),
+        offset_slider_("Offset", base.gui,
+                       tooltip_helper.getToolTipText(multilingual::kBandDynamicOffset)),
         knee_slider_("Knee", base.gui,
                      tooltip_helper.getToolTipText(multilingual::kBandDynamicKnee)),
+        knee_scale_slider_("Knee %", base.gui,
+                           tooltip_helper.getToolTipText(multilingual::kBandDynamicKneeScale)),
         attack_slider_("Attack", base.gui,
                        tooltip_helper.getToolTipText(multilingual::kBandDynamicAttack)),
         release_slider_("Release", base.gui,
@@ -62,17 +66,6 @@ namespace zlpanel {
 
         bypass_button_.setImageAlpha(1.f, 1.f, .5f, .75f);
         addAndMakeVisible(bypass_button_);
-
-        auto_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
-        addAndMakeVisible(auto_button_);
-        auto_button_.getButton().onClick = [this]() {
-            if (base_.getSelectedBand() < zlp::kBandNum) {
-                turnOnOffAuto();
-            }
-        };
-
-        relative_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
-        addAndMakeVisible(relative_button_);
 
         extra_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(extra_button_);
@@ -93,19 +86,22 @@ namespace zlpanel {
         const auto popup_option =
             juce::PopupMenu::Options().withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::upwards);
         const auto box_alignment = combobox_helper::getAlignment(base_.gui.getComboboxAlignment());
-        ftype_box_.getLAF().setItemAlignment(box_alignment);
-        slope_box_.getLAF().setAlignment(zlgui::combobox::Alignment::kRight);
-        for (auto& box : {&ftype_box_, &slope_box_}) {
+        for (auto* box : {&reference_box_, &mode_box_}) {
+            box->getBox().onChange = [this]() { updateThresholdControls(); };
+        }
+        for (auto* box : {&reference_box_, &mode_box_, &ftype_box_, &slope_box_}) {
+            box->getLAF().setItemAlignment(box_alignment);
             box->getLAF().setOption(popup_option);
             addAndMakeVisible(box);
         }
+        slope_box_.getLAF().setAlignment(zlgui::combobox::Alignment::kRight);
         ftype_box_.getBox().onChange = [this]() {
             if (ftype_box_.getBox().getSelectedItemIndex() == 0 && slope_box_.getBox().getSelectedId() == 1) {
                 slope_box_.getBox().setSelectedId(2, juce::sendNotificationSync);
             }
         };
 
-        for (auto& s : {&th_slider_, &knee_slider_}) {
+        for (auto* s : {&absolute_th_slider_, &relative_th_slider_, &offset_slider_, &knee_slider_}) {
             if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
                 s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
             } else {
@@ -113,6 +109,11 @@ namespace zlpanel {
             }
             addAndMakeVisible(s);
         }
+        knee_scale_slider_.value_formatter_ = [](const double value) { return zlgui::ValueToText{}(value) + "%"; };
+        knee_scale_slider_.permitted_characters_ = "-0123456789.%";
+        addAndMakeVisible(knee_scale_slider_);
+        updateThresholdControls();
+
         for (auto& s : {&attack_slider_, &release_slider_}) {
             if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
                 s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
@@ -152,12 +153,7 @@ namespace zlpanel {
     }
 
     int RightControlPanel::getIdealWidth() const {
-        const auto font_size = base_.gui.getFontSize();
-        const auto slider_width = getSliderWidth(font_size);
-        const auto small_slider_width = getSmallSliderWidth(font_size);
-        const auto padding = getPaddingSize(font_size);
-
-        return 5 * padding + 2 * (padding / 2) + 2 * slider_width + 2 * small_slider_width;
+        return getDynamicPanelWidth(base_.gui.getFontSize());
     }
 
     void RightControlPanel::resized() {
@@ -174,59 +170,60 @@ namespace zlpanel {
 
         bound.reduce(padding + padding / 2, padding);
 
-        auto top_bound = bound.removeFromTop(button_height);
-        const auto w_padding = (2 * slider_width + padding - 5 * button_height) / 4;
-        bypass_button_.setBounds(top_bound.removeFromLeft(button_height));
-        top_bound.removeFromLeft(w_padding);
-        auto_button_.setBounds(top_bound.removeFromLeft(button_height));
-        top_bound.removeFromLeft(w_padding);
-        relative_button_.setBounds(top_bound.removeFromLeft(button_height));
-        top_bound.removeFromLeft(w_padding);
-        extra_button_.setBounds(top_bound.removeFromLeft(button_height));
-        top_bound.removeFromLeft(w_padding);
-        const auto box_inset = bypass_button_.getButton().getEdgeIndent() / 2;
-        side_lr_box_.setBounds(top_bound.removeFromLeft(button_height).reduced(box_inset));
-        top_bound.removeFromLeft(2 * slider_width + 2 * padding - 5 * button_height - 4 * w_padding);
-        link_button_.setBounds(top_bound.removeFromLeft(button_height));
-        top_bound.removeFromLeft(padding);
-        slope_box_.setBounds(top_bound.removeFromRight(slider_width));
-        top_bound.removeFromRight(padding);
-        ftype_box_.setBounds(top_bound);
+        // reserve enough width for "Manual" in both modes
+        const auto mode_width = juce::roundToInt(4.9f * font_size);
+        const auto reference_width = slider_width / 2;
+        auto top = bound.removeFromTop(button_height);
+        auto side = top.removeFromRight(3 * small_slider_width + padding - mode_width);
+        top.removeFromRight(padding);
+        const auto gap = (top.getWidth() - 3 * button_height - reference_width - mode_width) / 4;
+        bypass_button_.setBounds(top.removeFromLeft(button_height));
+        top.removeFromLeft(gap);
+        reference_box_.setBounds(top.removeFromLeft(reference_width));
+        top.removeFromLeft(gap);
+        mode_box_.setBounds(top.removeFromLeft(mode_width));
+        top.removeFromLeft(gap);
+        extra_button_.setBounds(top.removeFromLeft(button_height));
+        link_button_.setBounds(top.removeFromRight(button_height));
 
+        const auto box_inset = bypass_button_.getButton().getEdgeIndent() / 2;
+        side_lr_box_.setBounds(side.removeFromLeft(button_height).reduced(box_inset));
+        side.removeFromLeft(padding);
+        slope_box_.setBounds(side.removeFromRight(slider_width));
+        side.removeFromRight(padding);
+        ftype_box_.setBounds(side);
+
+        const auto q_bound = bound.removeFromRight(small_slider_width);
+        bound.removeFromRight(padding);
+        const auto freq_bound = bound.removeFromRight(small_slider_width);
+        bound.removeFromRight(padding);
+        freq_label_.setBounds(freq_bound.withHeight(label_height));
+        freq_slider_.setBounds(freq_bound.withTrimmedTop(label_height));
+        q_label_.setBounds(q_bound.withHeight(label_height));
+        q_slider_.setBounds(q_bound.withTrimmedTop(label_height));
+
+        const auto column_width = (bound.getWidth() - padding) / 2;
         const auto h_padding = (bound.getHeight() - 2 * slider_height) / 4;
-        {
-            auto temp_bound = bound.removeFromLeft(slider_width);
-            temp_bound.removeFromBottom(h_padding);
-            knee_slider_.setBounds(temp_bound.removeFromBottom(slider_height));
-            temp_bound.removeFromBottom(2 * h_padding);
-            th_slider_.setBounds(temp_bound.removeFromBottom(slider_height));
+        bound.removeFromBottom(h_padding);
+        auto bottom_row = bound.removeFromBottom(slider_height);
+        bound.removeFromBottom(2 * h_padding);
+        auto top_row = bound.removeFromBottom(slider_height);
+        const auto threshold_bound = top_row.removeFromLeft(column_width);
+        for (auto* slider : {&absolute_th_slider_, &relative_th_slider_, &offset_slider_}) {
+            slider->setBounds(threshold_bound);
         }
-        bound.removeFromLeft(padding);
-        {
-            auto temp_bound = bound.removeFromLeft(slider_width);
-            temp_bound.removeFromBottom(h_padding);
-            release_slider_.setBounds(temp_bound.removeFromBottom(slider_height));
-            temp_bound.removeFromBottom(2 * h_padding);
-            attack_slider_.setBounds(temp_bound.removeFromBottom(slider_height));
-        }
-        bound.removeFromLeft(padding);
-        {
-            auto temp_bound = bound.removeFromLeft(small_slider_width);
-            freq_label_.setBounds(temp_bound.removeFromTop(label_height));
-            freq_slider_.setBounds(temp_bound);
-        }
-        bound.removeFromLeft(padding);
-        {
-            auto temp_bound = bound.removeFromLeft(small_slider_width);
-            q_label_.setBounds(temp_bound.removeFromTop(label_height));
-            q_slider_.setBounds(temp_bound);
-        }
+        top_row.removeFromLeft(padding);
+        knee_slider_.setBounds(top_row);
+        knee_scale_slider_.setBounds(top_row);
+        attack_slider_.setBounds(bottom_row.removeFromLeft(column_width));
+        bottom_row.removeFromLeft(padding);
+        release_slider_.setBounds(bottom_row);
 
         const auto dragging_distance = getSliderDraggingDistance(font_size);
-        th_slider_.setMouseDragSensitivity(dragging_distance);
-        knee_slider_.setMouseDragSensitivity(dragging_distance);
-        attack_slider_.setMouseDragSensitivity(dragging_distance);
-        release_slider_.setMouseDragSensitivity(dragging_distance);
+        for (auto* s : {&absolute_th_slider_, &relative_th_slider_, &offset_slider_,
+                        &knee_slider_, &knee_scale_slider_, &attack_slider_, &release_slider_}) {
+            s->setMouseDragSensitivity(dragging_distance);
+        }
         freq_slider_.setMouseDragSensitivity(dragging_distance);
         q_slider_.setMouseDragSensitivity(dragging_distance);
     }
@@ -253,11 +250,12 @@ namespace zlpanel {
             const auto band_s = std::to_string(base_.getSelectedBand());
             bypass_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
                 bypass_button_.getButton(), p_ref_.parameters_, zlp::PDynamicBypass::kID + band_s, updater_);
-            auto_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
-                auto_button_.getButton(), p_ref_.parameters_, zlp::PDynamicLearn::kID + band_s, updater_,
-                juce::dontSendNotification);
-            relative_attachment_ = std::make_unique<zlgui::attachment::ButtonAttachment<true>>(
-                relative_button_.getButton(), p_ref_.parameters_, zlp::PDynamicRelative::kID + band_s, updater_);
+            reference_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
+                reference_box_.getBox(), p_ref_.parameters_, zlp::PThresholdReference::kID + band_s, updater_);
+            reference_box_.setComponentID(zlp::PThresholdReference::kID + band_s);
+            mode_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
+                mode_box_.getBox(), p_ref_.parameters_, zlp::PThresholdMode::kID + band_s, updater_);
+            mode_box_.setComponentID(zlp::PThresholdMode::kID + band_s);
             side_lr_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 side_lr_box_.getBox(), p_ref_.parameters_, zlp::PSideLRMode::kID + band_s, updater_);
             side_lr_box_.setComponentID(zlp::PSideLRMode::kID + band_s);
@@ -271,22 +269,19 @@ namespace zlpanel {
             slope_attachment_ = std::make_unique<zlgui::attachment::ComboBoxAttachment<true>>(
                 slope_box_.getBox(), p_ref_.parameters_, zlp::PSideOrder::kID + band_s, updater_,
                 juce::dontSendNotification);
-            th_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
-                th_slider_.getSlider(), p_ref_.parameters_, zlp::PThreshold::kID + band_s, updater_);
-            th_slider_.setComponentID(zlp::PThreshold::kID + band_s);
-            th_slider_.visibilityChanged();
-            knee_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
-                knee_slider_.getSlider(), p_ref_.parameters_, zlp::PKneeW::kID + band_s, updater_);
-            knee_slider_.setComponentID(zlp::PKneeW::kID + band_s);
-            knee_slider_.visibilityChanged();
-            attack_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
-                attack_slider_.getSlider(), p_ref_.parameters_, zlp::PAttack::kID + band_s, updater_);
-            attack_slider_.setComponentID(zlp::PAttack::kID + band_s);
-            attack_slider_.visibilityChanged();
-            release_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
-                release_slider_.getSlider(), p_ref_.parameters_, zlp::PRelease::kID + band_s, updater_);
-            release_slider_.setComponentID(zlp::PRelease::kID + band_s);
-            release_slider_.visibilityChanged();
+            const auto attach_slider = [&](auto& slider, auto& attachment, const std::string& id) {
+                attachment = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
+                    slider.getSlider(), p_ref_.parameters_, id + band_s, updater_);
+                slider.setComponentID(id + band_s);
+                slider.visibilityChanged();
+            };
+            attach_slider(absolute_th_slider_, absolute_th_attachment_, zlp::PAbsoluteThreshold::kID);
+            attach_slider(relative_th_slider_, relative_th_attachment_, zlp::PRelativeThreshold::kID);
+            attach_slider(offset_slider_, offset_attachment_, zlp::PAutoThresholdOffset::kID);
+            attach_slider(knee_slider_, knee_attachment_, zlp::PKneeW::kID);
+            attach_slider(knee_scale_slider_, knee_scale_attachment_, zlp::PAutoKneeScale::kID);
+            attach_slider(attack_slider_, attack_attachment_, zlp::PAttack::kID);
+            attach_slider(release_slider_, release_attachment_, zlp::PRelease::kID);
             updateFreqMax(freq_max_);
             q_attachment_ = std::make_unique<zlgui::attachment::SliderAttachment<true>>(
                 q_slider_.getSlider1(), p_ref_.parameters_, zlp::PSideQ::kID + band_s, updater_);
@@ -294,8 +289,10 @@ namespace zlpanel {
             q_slider_.visibilityChanged();
         } else {
             bypass_attachment_.reset();
-            auto_attachment_.reset();
-            relative_attachment_.reset();
+            reference_attachment_.reset();
+            reference_box_.setComponentID({});
+            mode_attachment_.reset();
+            mode_box_.setComponentID({});
             side_lr_attachment_.reset();
             side_lr_box_.setComponentID({});
             link_attachment_.reset();
@@ -303,8 +300,11 @@ namespace zlpanel {
             slope_ptr_ = nullptr;
             ftype_attachment_.reset();
             slope_attachment_.reset();
-            th_attachment_.reset();
+            absolute_th_attachment_.reset();
+            relative_th_attachment_.reset();
+            offset_attachment_.reset();
             knee_attachment_.reset();
+            knee_scale_attachment_.reset();
             attack_attachment_.reset();
             release_attachment_.reset();
             freq_attachment_.reset();
@@ -326,22 +326,14 @@ namespace zlpanel {
         }
     }
 
-    void RightControlPanel::turnOnOffAuto() {
-        const auto band = base_.getSelectedBand();
-        if (!auto_button_.getButton().getToggleState()) {
-            const auto learned_th = p_ref_.getController().getLearnedThreshold(band);
-            if (std::isfinite(learned_th)) {
-                auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + std::to_string(band));
-                updateValue(th_para,
-                            th_para->convertTo0to1(static_cast<float>(learned_th)));
-                auto* knee_para = p_ref_.parameters_.getParameter(zlp::PKneeW::kID + std::to_string(band));
-                updateValue(knee_para,
-                            knee_para->convertTo0to1(static_cast<float>(p_ref_.getController().getLearnedKnee(band))));
-            }
-        } else {
-            auto* th_para = p_ref_.parameters_.getParameter(zlp::PThreshold::kID + std::to_string(band));
-            updateValue(th_para, th_para->getDefaultValue());
-        }
+    void RightControlPanel::updateThresholdControls() {
+        const auto automatic = mode_box_.getBox().getSelectedItemIndex() == 1;
+        const auto relative = reference_box_.getBox().getSelectedItemIndex() == 1;
+        absolute_th_slider_.setVisible(!automatic && !relative);
+        relative_th_slider_.setVisible(!automatic && relative);
+        offset_slider_.setVisible(automatic);
+        knee_slider_.setVisible(!automatic);
+        knee_scale_slider_.setVisible(automatic);
     }
 
     void RightControlPanel::mouseDown(const juce::MouseEvent&) {

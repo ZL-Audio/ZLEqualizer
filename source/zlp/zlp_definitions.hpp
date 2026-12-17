@@ -428,11 +428,12 @@ namespace zlp {
         static constexpr auto kDefaultV = false;
     };
 
-    class PDynamicLearn : public BoolParameters<PDynamicLearn> {
+    class PThresholdMode : public ChoiceParameters<PThresholdMode> {
     public:
-        static constexpr auto kID = "dynamic_learn";
-        static constexpr auto kName = "Dynamic Learn";
-        static constexpr auto kDefaultV = false;
+        static constexpr auto kID = "threshold_mode";
+        static constexpr auto kName = "Threshold Mode";
+        inline static const auto kChoices = juce::StringArray{"Manual", "Auto"};
+        static constexpr int kDefaultI = 1;
     };
 
     class PDynamicBypass : public BoolParameters<PDynamicBypass> {
@@ -442,11 +443,12 @@ namespace zlp {
         static constexpr auto kDefaultV = false;
     };
 
-    class PDynamicRelative : public BoolParameters<PDynamicRelative> {
+    class PThresholdReference : public ChoiceParameters<PThresholdReference> {
     public:
-        static constexpr auto kID = "dynamic_relative";
-        static constexpr auto kName = "Dynamic Relative";
-        static constexpr auto kDefaultV = false;
+        static constexpr auto kID = "threshold_reference";
+        static constexpr auto kName = "Threshold Reference";
+        inline static const auto kChoices = juce::StringArray{"Abs", "Rel"};
+        static constexpr int kDefaultI = 0;
     };
 
     class PSideLRMode : public ChoiceParameters<PSideLRMode> {
@@ -464,12 +466,28 @@ namespace zlp {
         static constexpr auto kDefaultV = false;
     };
 
-    class PThreshold : public FloatParameters<PThreshold> {
+    class PAbsoluteThreshold : public FloatParameters<PAbsoluteThreshold> {
     public:
-        static constexpr auto kID = "threshold";
-        static constexpr auto kName = "Threshold (dB)";
+        static constexpr auto kID = "absolute_threshold";
+        static constexpr auto kName = "Absolute Threshold (dB)";
         inline static const auto kRange = juce::NormalisableRange<float>(-80.f, 0.f, 0.1f);
         static constexpr auto kDefaultV = -40.f;
+    };
+
+    class PRelativeThreshold : public FloatParameters<PRelativeThreshold> {
+    public:
+        static constexpr auto kID = "relative_threshold";
+        static constexpr auto kName = "Relative Threshold (dB)";
+        inline static const auto& kRange = PAbsoluteThreshold::kRange;
+        static constexpr auto kDefaultV = -10.f;
+    };
+
+    class PAutoThresholdOffset : public FloatParameters<PAutoThresholdOffset> {
+    public:
+        static constexpr auto kID = "auto_threshold_offset";
+        static constexpr auto kName = "Auto Threshold Offset (dB)";
+        inline static const auto kRange = juce::NormalisableRange<float>(-12.f, 12.f, 0.1f);
+        static constexpr auto kDefaultV = 0.f;
     };
 
     class PKneeW : public FloatParameters<PKneeW> {
@@ -478,6 +496,14 @@ namespace zlp {
         static constexpr auto kName = "Knee Width";
         inline static const auto kRange = getLogMidRangeShift(1.f, 33.f, 9.f, 0.01f, -1.f);
         static constexpr auto kDefaultV = 8.f;
+    };
+
+    class PAutoKneeScale : public FloatParameters<PAutoKneeScale> {
+    public:
+        static constexpr auto kID = "auto_knee_scale";
+        static constexpr auto kName = "Auto Knee Scale (%)";
+        inline static const auto kRange = juce::NormalisableRange<float>(0.f, 200.f, .1f);
+        static constexpr auto kDefaultV = 100.f;
     };
 
     class PAttack : public FloatParameters<PAttack> {
@@ -572,11 +598,11 @@ namespace zlp {
                        PFreq::get(suffix, true, true),
                        PGain::get(suffix), PTargetGain::get(suffix),
                        PQ::get(suffix, true, true),
-                       PDynamicON::get(suffix), PDynamicLearn::get(suffix),
-                       PDynamicBypass::get(suffix), PDynamicRelative::get(suffix),
-                       PSideLRMode::get(suffix),
-                       PSideLink::get(suffix, true, true),
-                       PThreshold::get(suffix), PKneeW::get(suffix), PAttack::get(suffix), PRelease::get(suffix),
+                       PDynamicON::get(suffix), PDynamicBypass::get(suffix),
+                       PThresholdReference::get(suffix), PThresholdMode::get(suffix),
+                       PAbsoluteThreshold::get(suffix), PRelativeThreshold::get(suffix), PAutoThresholdOffset::get(suffix),
+                       PKneeW::get(suffix), PAutoKneeScale::get(suffix), PAttack::get(suffix), PRelease::get(suffix),
+                       PSideLRMode::get(suffix), PSideLink::get(suffix, true, true),
                        PDynamicRMSLength::get(suffix), PDynamicRMSMix::get(suffix), PDynamicSmooth::get(suffix),
                        PSideFilterType::get(suffix), PSideOrder::get(suffix),
                        PSideFreq::get(suffix), PSideQ::get(suffix));

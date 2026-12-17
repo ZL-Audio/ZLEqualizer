@@ -44,9 +44,7 @@ namespace zlp {
         if (parameter_ID.startsWith(PFilterStatus::kID)) {
             controller_.setFilterStatus(idx_, static_cast<FilterStatus>(std::round(value)));
         } else if (parameter_ID.startsWith(PFilterType::kID)) {
-            empty_.setFilterType(static_cast<zldsp::filter::FilterType>(std::round(value)));
-            update_flag_.signal();
-            whole_update_flag_.signal();
+            controller_.setFilterType(idx_, static_cast<zldsp::filter::FilterType>(std::round(value)));
             if (side_link_.load(std::memory_order::relaxed) > .5f) {
                 updateLinkedSideFilter();
             }

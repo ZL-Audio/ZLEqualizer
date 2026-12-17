@@ -58,11 +58,11 @@ namespace zlpanel {
             }
         }
         // calculate actual font size
-        const auto max_font_size = static_cast<float>(bound.getWidth()) * kFontSizeOverWidth;
-        const auto min_font_size = max_font_size * .25f;
-        const auto font_size = base_.gui.getFontMode() == 0
-            ? max_font_size * base_.gui.getFontScale()
-            : std::clamp(base_.gui.getStaticFontSize(), min_font_size, max_font_size);
+        const auto base_font_size = static_cast<float>(bound.getWidth()) * kFontSizeOverWidth;
+        const auto requested_size = base_.gui.getFontMode() == 0
+            ? base_font_size * base_.gui.getFontScale() : base_.gui.getStaticFontSize();
+        const auto font_size = std::clamp(requested_size, base_font_size * .25f,
+                                          base_font_size * zlstate::PFontScale::kMaxV);
         base_.gui.setFontSize(font_size);
         const auto main_bound = bound;
         const auto top_height = getTopPanelHeight(font_size);

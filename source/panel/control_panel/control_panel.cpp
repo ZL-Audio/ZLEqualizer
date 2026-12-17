@@ -68,20 +68,15 @@ namespace zlpanel {
         left_bound_ = bound.removeFromLeft(left_width);
         right_control_panel_.setBounds(bound);
 
-        const auto button_height = getButtonSize(font_size);
-        const auto slider_height = getSliderHeight(font_size);
-        const auto slider_width = getSliderWidth(font_size);
-        bound.reduce(padding + padding / 2, padding);
-        bound.removeFromTop(button_height);
-        const auto h_padding = (bound.getHeight() - 2 * slider_height) / 4;
-        bound = bound.removeFromLeft(slider_width);
-        bound.removeFromBottom(3 * h_padding + slider_height);
-        side_loudness_display_panel_.setBounds(bound.removeFromBottom(slider_height));
+        const auto& threshold = right_control_panel_.getAbsoluteThresholdSlider();
+        side_loudness_display_panel_.setBounds(getLocalArea(&threshold, threshold.getLocalBounds()));
 
         changeLeftRightBound(right_control_panel_.isVisible());
     }
 
     void ControlPanel::repaintCallBack() {
+        side_loudness_display_panel_.setVisible(right_control_panel_.isVisible()
+                                                && right_control_panel_.getAbsoluteThresholdSlider().isVisible());
         side_loudness_display_panel_.repaintCallBack();
     }
 
@@ -93,7 +88,6 @@ namespace zlpanel {
                 changeLeftRightBound(dynamic_active);
             }
             right_control_panel_.repaintCallBackSlow();
-            side_loudness_display_panel_.repaintCallBackSlow(dynamic_active);
         }
     }
 
@@ -104,7 +98,6 @@ namespace zlpanel {
         if (selected) {
             left_control_panel_.updateBand();
             right_control_panel_.updateBand();
-            side_loudness_display_panel_.updateBand();
         } else {
             changeLeftRightBound(false);
             side_loudness_display_panel_.setVisible(false);

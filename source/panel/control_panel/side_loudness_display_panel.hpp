@@ -24,16 +24,11 @@ namespace zlpanel {
 
         void resized() override;
 
-        void updateBand();
-
         void repaintCallBack();
-
-        void repaintCallBackSlow(bool dynamic_active);
 
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
-        std::atomic<float>* dynamic_learn_on_{};
         float loudness_{0.f};
 
         juce::Rectangle<float> meter_bound_;

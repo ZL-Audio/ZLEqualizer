@@ -8,6 +8,13 @@ LICENSE and CODE are available at [https://github.com/ZL-Audio/ZLEqualizer](http
 
 BREAKING CHANGES
 
+- split dynamic threshold controls into `Abs`/`Rel` and `Manual`/`Auto`
+  - new bands default to `Abs` and `Auto`
+  - each reference remembers its own manual threshold, and `Auto` has a shared offset of ±12 dB
+  - `Auto` adjusts the threshold and knee from the side-chain signal. `Knee %` scales the automatic knee from 0% to 200%, with 100% as the default
+  - `Manual` recalls the saved threshold and knee width
+  - older presets and automation for the previous threshold controls need to be set up again
+- limit the maximum UI font scale to 0.9 to fit the wider dynamic panel
 - replace `Side Swap` with an independent side-chain channel selector for each dynamic band
   - each time you enable dynamics in the editor, the side-chain copies the main band's current stereo mode
   - older sessions, presets and copied bands default to `Stereo` for the side-chain
@@ -25,7 +32,7 @@ BREAKING CHANGES
 
 ### Bug Fixes
 
-- fix dynamic auto-threshold learning on silence
+- prevent silence from affecting automatic thresholds
 - fix adjusting `Q` and `Slope` with the mouse wheel while dragging on the response curve
 - fix `Parallel` filter structure processing inactive channels
 

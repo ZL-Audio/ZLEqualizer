@@ -34,16 +34,22 @@ namespace zlp {
             controller_.setDynamicON(idx_, value > .5f);
         } else if (parameter_ID.startsWith(PDynamicBypass::kID)) {
             controller_.setDynamicBypass(idx_, value > .5f);
-        } else if (parameter_ID.startsWith(PDynamicLearn::kID)) {
-            controller_.setDynamicLearn(idx_, value > .5f);
-        } else if (parameter_ID.startsWith(PDynamicRelative::kID)) {
+        } else if (parameter_ID.startsWith(PThresholdMode::kID)) {
+            controller_.setDynamicAuto(idx_, value > .5f);
+        } else if (parameter_ID.startsWith(PThresholdReference::kID)) {
             controller_.setDynamicRelative(idx_, value > .5f);
         } else if (parameter_ID.startsWith(PSideLRMode::kID)) {
             controller_.setSideLRMS(idx_, static_cast<FilterStereo>(std::round(value)));
-        } else if (parameter_ID.startsWith(PThreshold::kID)) {
-            controller_.setDynamicThreshold(idx_, value);
+        } else if (parameter_ID.startsWith(PAbsoluteThreshold::kID)) {
+            controller_.setDynamicAbsoluteThreshold(idx_, value);
+        } else if (parameter_ID.startsWith(PRelativeThreshold::kID)) {
+            controller_.setDynamicRelativeThreshold(idx_, value);
+        } else if (parameter_ID.startsWith(PAutoThresholdOffset::kID)) {
+            controller_.setDynamicThresholdOffset(idx_, value);
         } else if (parameter_ID.startsWith(PKneeW::kID)) {
             controller_.setDynamicKnee(idx_, value);
+        } else if (parameter_ID.startsWith(PAutoKneeScale::kID)) {
+            controller_.setDynamicKneeScale(idx_, value * 0.01);
         } else if (parameter_ID.startsWith(PAttack::kID)) {
             controller_.setDynamicAttack(idx_, value);
         } else if (parameter_ID.startsWith(PRelease::kID)) {

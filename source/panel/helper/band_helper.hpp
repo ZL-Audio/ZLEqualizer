@@ -33,13 +33,16 @@ namespace zlpanel::band_helper {
         zlp::PPassScaleON::kID,
         zlp::PPassScaleV::kID,
         zlp::PDynamicON::kID,
-        zlp::PDynamicLearn::kID,
+        zlp::PThresholdMode::kID,
         zlp::PDynamicBypass::kID,
-        zlp::PDynamicRelative::kID,
+        zlp::PThresholdReference::kID,
         zlp::PSideLRMode::kID,
         zlp::PSideLink::kID,
-        zlp::PThreshold::kID,
+        zlp::PAbsoluteThreshold::kID,
+        zlp::PRelativeThreshold::kID,
+        zlp::PAutoThresholdOffset::kID,
         zlp::PKneeW::kID,
+        zlp::PAutoKneeScale::kID,
         zlp::PAttack::kID,
         zlp::PRelease::kID,
         zlp::PDynamicRMSLength::kID,
@@ -68,9 +71,8 @@ namespace zlpanel::band_helper {
     }
 
     inline bool isGainFilterType(const int ftype) {
-        return ftype == zldsp::filter::kPeak || ftype == zldsp::filter::kLowShelf
-            || ftype == zldsp::filter::kHighShelf || ftype == zldsp::filter::kTiltShelf
-            || ftype == zldsp::filter::kFlatTilt || ftype == zldsp::filter::kFlatGain;
+        return ftype >= 0 && ftype <= zldsp::filter::kFlatGain
+            && zldsp::filter::isGainFilter(static_cast<zldsp::filter::FilterType>(ftype));
     }
 
     inline zldsp::filter::FilterType getInitialFilterType(const float frequency, const float gain_portion = 0.f) {
@@ -215,6 +217,15 @@ namespace zlpanel::band_helper {
         }
     }
 
+    inline void resetThresholds(PluginProcessor& p, const std::string& suffix) {
+        for (const auto* id : {zlp::PThresholdReference::kID, zlp::PThresholdMode::kID,
+                               zlp::PAbsoluteThreshold::kID, zlp::PRelativeThreshold::kID,
+                               zlp::PAutoThresholdOffset::kID, zlp::PKneeW::kID, zlp::PAutoKneeScale::kID}) {
+            auto* para = p.parameters_.getParameter(id + suffix);
+            updateValue(para, para->getDefaultValue());
+        }
+    }
+
     inline void turnOnOffDynamic(PluginProcessor& p, zlgui::UIState& base, const size_t band,
                                  const bool dynamic_on, const float eq_max_db) {
         const auto band_s = std::to_string(band);
@@ -242,9 +253,6 @@ namespace zlpanel::band_helper {
         updateValue(p.parameters_.getParameter(zlp::PDynamicBypass::kID + band_s),
                     dynamic_on ? 0.f : 1.f);
 
-        updateValue(p.parameters_.getParameter(zlp::PDynamicLearn::kID + band_s),
-                    dynamic_on ? 1.f : 0.f);
-
         updateValue(p.parameters_.getParameter(zlp::PSideLink::kID + band_s),
                     dynamic_on ? 1.f : 0.f);
 
@@ -252,7 +260,8 @@ namespace zlpanel::band_helper {
             // enable dynamics only after the linked side filter is ready
             updateValue(dynamic_para, 1.f);
         } else {
-            for (const auto& ID : {zlp::PThreshold::kID, zlp::PKneeW::kID, zlp::PAttack::kID, zlp::PRelease::kID,
+            resetThresholds(p, band_s);
+            for (const auto& ID : {zlp::PAttack::kID, zlp::PRelease::kID,
                                    zlp::PDynamicRMSLength::kID, zlp::PDynamicRMSMix::kID, zlp::PDynamicSmooth::kID}) {
                 auto* para = p.parameters_.getParameter(ID + band_s);
                 updateValue(para, para->getDefaultValue());
