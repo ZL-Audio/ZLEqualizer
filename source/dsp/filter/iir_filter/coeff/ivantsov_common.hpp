@@ -56,7 +56,7 @@ namespace zldsp::filter::ivantsov {
         return p / q;
     }
 
-    inline double getWrappingR0(const double w0) {
+    constexpr double getWrappingR0(const double w0) {
         if (w0 <= kBridgeStart) {
             return kS0 + cotSquared(2.0 * w0);
         }
@@ -70,7 +70,7 @@ namespace zldsp::filter::ivantsov {
     }
 
     // eq. (2.11): exact DC slope R0 = 1/(pi*x)^2, smooth across Nyquist
-    inline BaseMap getHighPassBaseMap(const double w0) {
+    constexpr BaseMap getHighPassBaseMap(const double w0) {
         const auto px = kPi * w0;
         const auto r0 = 1.0 / (px * px);
         if (w0 <= kHpBridgeStart) {
@@ -109,6 +109,8 @@ namespace zldsp::filter::ivantsov {
         if (f.c != 0.0) { inner += f.c * v; }
         return t2 * inner;
     }
+
+    inline constexpr double kPeakJoinWidth = 0.2;  // half-width relative to N
 
     struct WarpContext {
         double r, s, t2, asym;

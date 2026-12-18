@@ -124,6 +124,17 @@ namespace zldsp::filter::ivantsov {
             return p;
         }
 
+        static Shape serialPeakShape(const double x, const double q) {
+            auto a = shapeAt(x, passProfile<kPeak>(), hpMap<kPeak>(), q);
+            if (x > 0.5) [[unlikely]] {
+                const auto floor = 0.5 * a.l * (a.s - a.r);
+                const auto inv = (0.25 / kPeakJoinWidth) / a.n;
+                const auto delta = std::max(0.0, kPeakJoinWidth * a.n - std::abs(floor - a.n));
+                a.n = std::max(a.n, floor) + (delta * delta) * inv;
+            }
+            return a;
+        }
+
     public:
         using ShelfContext = ivantsov::ShelfContext;
         using PassBankContext = ivantsov::PassBankContext;
@@ -281,8 +292,7 @@ namespace zldsp::filter::ivantsov {
         }
 
         static auto get2Peak(const double x, const double db, const double q) {
-            const auto ctx = getPassContext<kPeak>(x, 2);
-            return getPeak(shapeFromWarp(ctx, passProfile<kPeak>(), q), db, q);
+            return getPeak(serialPeakShape(x, q), db, q);
         }
 
         static ShelfContext get2ShelfContext(const double x, const double db, const std::size_t order = 2) {
@@ -359,8 +369,7 @@ namespace zldsp::filter::ivantsov {
         }
 
         static void update2PeakDynamicCache(const double x, const double q, double* cache) {
-            const auto ctx = getPassContext<kPeak>(x);
-            const auto a = shapeFromWarp(ctx, passProfile<kPeak>(), q);
+            const auto a = serialPeakShape(x, q);
             const auto inv_q2 = 1.0 / (q * q);
             cache[0] = a.s - a.r;
             cache[1] = cache[0] * cache[0];
