@@ -48,6 +48,11 @@ namespace zlpanel {
 
         void updateSampleRate(double sample_rate);
 
+        void setMainMono(const bool mono) {
+            output_panel_.setMono(mono);
+            response_panel_.setMainMono(mono);
+        }
+
         void startThreads();
 
         void stopThreads();

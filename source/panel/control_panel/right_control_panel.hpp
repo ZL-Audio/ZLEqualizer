@@ -41,6 +41,10 @@ namespace zlpanel {
 
         void repaintCallBackSlow();
 
+        void setMono(const bool mono) {
+            combobox_helper::setMono(side_lr_box_, mono_icon_, mono);
+        }
+
         void updateBand();
 
         void updateFreqMax(double freq_max);
@@ -66,6 +70,7 @@ namespace zlpanel {
         zlgui::button::ClickButton extra_button_;
 
         zlgui::combobox::CompactCombobox side_lr_box_;
+        juce::DrawableComponent mono_icon_;
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> side_lr_attachment_;
 
         zlgui::button::ClickButton link_button_;

@@ -106,11 +106,19 @@ namespace zlpanel {
 
     void RightClickPanel::visibilityChanged() {
         if (isVisible()) {
-            const auto f = base_.getSelectedBand() < zlp::kBandNum;
-            for (auto& b : {&invert_button_, &lr_split_button_, &ms_split_button_, &copy_button_}) {
-                b->setInterceptsMouseClicks(f, f);
-                b->setAlpha(f ? 1.f : .25f);
-            }
+            updateActions();
+        }
+    }
+
+    void RightClickPanel::updateActions() {
+        const auto selected = base_.getSelectedBand() < zlp::kBandNum;
+        const auto can_split = selected && !base_.mono_inputs.main;
+        for (auto* button : {&invert_button_, &lr_split_button_, &ms_split_button_, &copy_button_}) {
+            const bool split = button == &lr_split_button_ || button == &ms_split_button_;
+            const bool enabled = split ? can_split : selected;
+            button->setEnabled(enabled);
+            button->setInterceptsMouseClicks(false, enabled);
+            button->setAlpha(enabled ? 1.f : .25f);
         }
     }
 

@@ -33,6 +33,8 @@ namespace zlpanel {
 
         void setSafeArea(juce::Rectangle<float> area);
 
+        void updateActions();
+
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;

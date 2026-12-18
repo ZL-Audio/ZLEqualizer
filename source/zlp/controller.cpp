@@ -285,6 +285,20 @@ namespace zlp {
         to_update_.signal();
     }
 
+    void Controller::setMonoInputs(const bool main_mono, const bool side_mono) {
+        if (c_main_mono_ != main_mono) {
+            c_main_mono_ = main_mono;
+            to_update_lrms_.signal();
+            to_update_output_.signal();
+            to_update_.signal();
+        }
+        if (c_side_mono_ != side_mono) {
+            c_side_mono_ = side_mono;
+            side_layout_changed_ = true;
+            to_update_.signal();
+        }
+    }
+
     void Controller::prepareBuffer() {
         if (!to_update_.check()) {
             return;
@@ -411,9 +425,11 @@ namespace zlp {
         bool to_update_sgc = update_lrms && c_sgc_on_;
         for (const size_t& i : not_off_total_) {
             const bool reset = to_reset_band_[i].check();
-            const auto lrms = update_lrms ? lrms_[i].load(std::memory_order::relaxed) : c_lrms_[i];
-            const bool main_mode_changed = c_lrms_[i] != lrms;
-            c_lrms_[i] = lrms;
+            const auto previous_mode = c_lrms_[i];
+            if (update_lrms) {
+                c_lrms_[i] = c_main_mono_ ? kStereo : lrms_[i].load(std::memory_order::relaxed);
+            }
+            const bool main_mode_changed = c_lrms_[i] != previous_mode;
             const bool reset_main = reset || structure_changed || main_mode_changed;
             if (empty_update_flags_[i].check() || reset_main) {
                 const auto filter_type = filter_paras_[i].filter_type;
@@ -640,8 +656,9 @@ namespace zlp {
                 continue;
             }
             auto& params = dynamic_parameters_[i];
-            const auto side_lrms = params.side_lrms.load(std::memory_order::relaxed);
-            if (c_side_lrms_[i] != side_lrms) {
+            const auto side_lrms = c_side_mono_ ? kStereo : params.side_lrms.load(std::memory_order::relaxed);
+            // clear stale L/R filter history even if the mode stays kStereo
+            if (side_layout_changed_ || c_side_lrms_[i] != side_lrms) {
                 c_side_lrms_[i] = side_lrms;
                 resetDetector(i);
             }
@@ -696,6 +713,7 @@ namespace zlp {
                 }
             }
         }
+        side_layout_changed_ = false;
     }
 
     void Controller::prepareOutput() {
@@ -722,7 +740,7 @@ namespace zlp {
             updateOutputGain();
         }
         c_phase_flip_on_ = phase_flip_on_.load(std::memory_order_relaxed);
-        c_output_stereo_ = output_stereo_.load(std::memory_order::relaxed);
+        c_output_stereo_ = c_main_mono_ ? kStereo : output_stereo_.load(std::memory_order::relaxed);
         if (to_update_makeup_.check()) {
             c_makeup_gain_linear_ = makeup_gain_linear_.load(std::memory_order::relaxed);
             updateOutputGain();
@@ -864,12 +882,20 @@ namespace zlp {
 
         if (solo_on) {
             const auto mode = c_solo_.side ? c_side_lrms_[c_solo_.idx] : c_lrms_[c_solo_.idx];
-            if (mode != kStereo) {
+            if (c_solo_.side && c_main_mono_ && !c_side_mono_) {
+                if (mode == kStereo) {
+                    processOutputMS<kMid>(solo[0], solo[1], num_samples, 0.5);
+                } else {
+                    // solo the selected channel directly to keep Right and Side audible in mono
+                    const size_t selected = mode == kLeft || mode == kMid ? 0 : 1;
+                    zldsp::vector::copy(solo[1 - selected], solo[selected], num_samples);
+                }
+            } else if (mode != kStereo) {
                 const size_t unused = mode == kLeft || mode == kMid ? 1 : 0;
                 std::memset(solo[unused], 0, num_samples * sizeof(double));
-            }
-            if (mode == kMid || mode == kSide) {
-                zldsp::splitter::InplaceMSSplitter<double>::combine(solo[0], solo[1], num_samples);
+                if (mode == kMid || mode == kSide) {
+                    zldsp::splitter::InplaceMSSplitter<double>::combine(solo[0], solo[1], num_samples);
+                }
             }
             if constexpr (!bypass) {
                 solo_gain_.process(solo, num_samples);

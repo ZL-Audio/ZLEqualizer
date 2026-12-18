@@ -119,7 +119,7 @@ void PluginProcessor::prepareToPlay(const double sample_rate, const int samples_
         side_buffer_[i].resize(kMaxChunkSize);
         side_pointers_[i] = side_buffer_[i].data();
     }
-    updateChannelLayout();
+    processorLayoutsChanged();
     const juce::PluginHostType hostType;
     update_channel_layout_per_call_ = hostType.isMaschine();
     has_processed_.store(false, std::memory_order::relaxed);
@@ -177,27 +177,28 @@ template <bool bypass, typename FloatType>
 void PluginProcessor::processBlockInternal(juce::AudioBuffer<FloatType>& buffer) {
     juce::ScopedNoDenormals no_denormals;
     if (buffer.getNumSamples() <= 0) {
-        return; // ignore empty blocks
+        return;
     }
     const auto total_samples = static_cast<size_t>(buffer.getNumSamples());
     if (!has_processed_.load(std::memory_order::relaxed)) {
         has_processed_.store(true, std::memory_order::relaxed);
     }
     if (update_channel_layout_per_call_) {
-        updateChannelLayout();
+        processorLayoutsChanged();
     }
-    const auto c_ext_side = ext_side_.load(std::memory_order::relaxed) > .5f;
-    // split the host buffer so that the internal buffers / controller never see more than kMaxChunkSize samples
+    const auto routing = getInputRouting();
+    const auto mono = routing.monoInputs();
+    controller_.setMonoInputs(mono.main, mono.side);
     for (size_t start = 0; start < total_samples; start += kMaxChunkSize) {
         const auto num_samples = std::min(kMaxChunkSize, total_samples - start);
-        processChunk<bypass>(buffer, static_cast<int>(start), num_samples, c_ext_side);
+        processChunk<bypass>(buffer, static_cast<int>(start), num_samples, routing);
     }
 }
 
 template <bool bypass>
 void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int start,
-                                   const size_t num_samples, const bool c_ext_side) {
-    switch (channel_layout_) {
+                                   const size_t num_samples, const InputRouting routing) {
+    switch (routing.layout) {
     case kMain1Aux0: {
         zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
@@ -210,7 +211,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int s
     case kMain1Aux1: {
         zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
         } else {
             zldsp::vector::copy(side_pointers_[0], main_pointers_[0], num_samples);
@@ -223,7 +224,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int s
     case kMain1Aux2: {
         zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], main_pointers_[0], num_samples);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2, start), num_samples);
         } else {
@@ -248,7 +249,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int s
     case kMain2Aux1: {
         zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1, start), num_samples);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2, start), num_samples);
         } else {
@@ -263,7 +264,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int s
     case kMain2Aux2: {
         zldsp::vector::copy(main_pointers_[0], buffer.getReadPointer(0, start), num_samples);
         zldsp::vector::copy(main_pointers_[1], buffer.getReadPointer(1, start), num_samples);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(3, start), num_samples);
         } else {
@@ -283,11 +284,10 @@ void PluginProcessor::processChunk(juce::AudioBuffer<float>& buffer, const int s
 
 template <bool bypass>
 void PluginProcessor::processChunk(juce::AudioBuffer<double>& buffer, const int start,
-                                   const size_t num_samples, const bool c_ext_side) {
-    // local copy: the members always keep pointing at the internal buffers,
-    // host pointers are only used for the duration of this chunk
+                                   const size_t num_samples, const InputRouting routing) {
+    // keep host pointers local to this chunk
     auto main_pointers = main_pointers_;
-    switch (channel_layout_) {
+    switch (routing.layout) {
     case kMain1Aux0: {
         main_pointers[0] = buffer.getWritePointer(0, start);
         zldsp::vector::copy(main_pointers[1], main_pointers[0], num_samples);
@@ -299,7 +299,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<double>& buffer, const int 
     case kMain1Aux1: {
         main_pointers[0] = buffer.getWritePointer(0, start);
         zldsp::vector::copy(main_pointers[1], main_pointers[0], num_samples);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
         } else {
             zldsp::vector::copy(side_pointers_[0], main_pointers[0], num_samples);
@@ -311,7 +311,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<double>& buffer, const int 
     case kMain1Aux2: {
         main_pointers[0] = buffer.getWritePointer(0, start);
         zldsp::vector::copy(main_pointers[1], main_pointers[0], num_samples);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(1, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(2, start), num_samples);
         } else {
@@ -332,7 +332,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<double>& buffer, const int 
     case kMain2Aux1: {
         main_pointers[0] = buffer.getWritePointer(0, start);
         main_pointers[1] = buffer.getWritePointer(1, start);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], side_pointers_[0], num_samples);
         } else {
@@ -345,7 +345,7 @@ void PluginProcessor::processChunk(juce::AudioBuffer<double>& buffer, const int 
     case kMain2Aux2: {
         main_pointers[0] = buffer.getWritePointer(0, start);
         main_pointers[1] = buffer.getWritePointer(1, start);
-        if (c_ext_side) {
+        if (routing.external_side) {
             zldsp::vector::copy(side_pointers_[0], buffer.getReadPointer(2, start), num_samples);
             zldsp::vector::copy(side_pointers_[1], buffer.getReadPointer(3, start), num_samples);
         } else {
@@ -367,7 +367,6 @@ bool PluginProcessor::hasEditor() const {
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor() {
     return new PluginEditor(*this);
-    // return new juce::GenericAudioProcessorEditor(*this);
 }
 
 void PluginProcessor::getStateInformation(juce::MemoryBlock& dest_data) {
@@ -408,31 +407,15 @@ void PluginProcessor::setStateInformation(const void* data, const int size_in_by
     }
 }
 
-void PluginProcessor::updateChannelLayout() {
-    // determine current channel layout
-    const auto* main_bus = getBus(true, 0);
-    const auto* aux_bus = getBus(true, 1);
-    channel_layout_ = ChannelLayout::kInvalid;
-    if (main_bus == nullptr) {
-        return;
-    }
-    if (main_bus->getCurrentLayout() == juce::AudioChannelSet::mono()) {
-        if (aux_bus == nullptr || !aux_bus->isEnabled()) {
-            channel_layout_ = ChannelLayout::kMain1Aux0;
-        } else if (aux_bus->getCurrentLayout() == juce::AudioChannelSet::mono()) {
-            channel_layout_ = ChannelLayout::kMain1Aux1;
-        } else if (aux_bus->getCurrentLayout() == juce::AudioChannelSet::stereo()) {
-            channel_layout_ = ChannelLayout::kMain1Aux2;
-        }
-    } else if (main_bus->getCurrentLayout() == juce::AudioChannelSet::stereo()) {
-        if (aux_bus == nullptr || !aux_bus->isEnabled()) {
-            channel_layout_ = ChannelLayout::kMain2Aux0;
-        } else if (aux_bus->getCurrentLayout() == juce::AudioChannelSet::mono()) {
-            channel_layout_ = ChannelLayout::kMain2Aux1;
-        } else if (aux_bus->getCurrentLayout() == juce::AudioChannelSet::stereo()) {
-            channel_layout_ = ChannelLayout::kMain2Aux2;
-        }
-    }
+void PluginProcessor::processorLayoutsChanged() {
+    const auto main = getMainBusNumInputChannels();
+    const auto aux = getChannelCountOfBus(true, 1);
+    static constexpr ChannelLayout layouts[2][3] = {
+        {kMain1Aux0, kMain1Aux1, kMain1Aux2},
+        {kMain2Aux0, kMain2Aux1, kMain2Aux2}
+    };
+    const auto layout = main >= 1 && main <= 2 && aux >= 0 && aux <= 2 ? layouts[main - 1][aux] : kInvalid;
+    channel_layout_.store(layout, std::memory_order::relaxed);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {

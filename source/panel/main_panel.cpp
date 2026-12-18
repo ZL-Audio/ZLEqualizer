@@ -22,8 +22,6 @@ namespace zlpanel {
         tooltip_target_(),
         tooltip_laf_(base_.gui, zlgui::tooltip::TooltipLookAndFeel::Style::kShadowed),
         tooltip_window_(base_.gui, &tooltip_target_) {
-        juce::ignoreUnused(base_);
-
         base_.getPanelValueTree().addListener(this);
 
         addAndMakeVisible(curve_panel_);
@@ -40,6 +38,7 @@ namespace zlpanel {
         tooltip_window_.setLookAndFeel(&tooltip_laf_);
         tooltip_window_.setOpaque(false);
         tooltip_window_.setBufferedToImage(true);
+        repaintCallBackSlow();
     }
 
     MainPanel::~MainPanel() {
@@ -140,6 +139,16 @@ namespace zlpanel {
     }
 
     void MainPanel::repaintCallBackSlow() {
+        const auto mono = p_ref_.getMonoInputs();
+        if (mono.main != base_.mono_inputs.main) {
+            base_.mono_inputs.main = mono.main;
+            control_panel_.setMainMono(mono.main);
+            curve_panel_.setMainMono(mono.main);
+        }
+        if (mono.side != base_.mono_inputs.side) {
+            base_.mono_inputs.side = mono.side;
+            control_panel_.setSideMono(mono.side);
+        }
         // update sample rate
         const auto sample_rate = p_ref_.getAtomicSampleRate();
         if (std::abs(sample_rate - c_sample_rate_) > 1.0) {

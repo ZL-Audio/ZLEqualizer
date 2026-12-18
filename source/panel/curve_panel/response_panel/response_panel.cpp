@@ -192,15 +192,16 @@ namespace zlpanel {
         const auto& displayed_dynamic_ons = displayed_dynamic_ons_.getReader();
         message_not_off_indices_.clear();
         const auto selected_band = base_.getSelectedBand();
-        const auto selected_lr_mode = selected_band < zlp::kBandNum
+        const auto main_mono = base_.mono_inputs.main;
+        const auto selected_lr_mode = !main_mono && selected_band < zlp::kBandNum
             ? lr_modes_[selected_band].load(std::memory_order::relaxed)
-            : 0;
+            : zlp::kStereo;
         for (size_t band = 0; band < zlp::kBandNum; ++band) {
             const auto filter_status = filter_status_[band].load(std::memory_order::relaxed);
             if (filter_status != zlp::FilterStatus::kOff) {
                 message_not_off_indices_.emplace_back(band);
                 const auto dynamic_on = displayed_dynamic_ons[band];
-                const auto lr_mode = lr_modes_[band].load(std::memory_order::relaxed);
+                const auto lr_mode = main_mono ? zlp::kStereo : lr_modes_[band].load(std::memory_order::relaxed);
                 const auto is_same_stereo = selected_band < zlp::kBandNum ? lr_mode == selected_lr_mode : true;
                 single_panel_.updateDrawingParas(band, filter_status, dynamic_on, is_same_stereo);
                 dragger_panel_.updateDrawingParas(band, filter_status, dynamic_on, is_same_stereo, lr_mode);
@@ -250,6 +251,13 @@ namespace zlpanel {
     void ResponsePanel::updateSampleRate(const double sample_rate) {
         sample_rate_.store(sample_rate, std::memory_order::relaxed);
         dragger_panel_.updateSampleRate(sample_rate);
+    }
+
+    void ResponsePanel::setMainMono(const bool mono) {
+        dragger_panel_.getFloatPopPanel().setMono(mono);
+        dragger_panel_.getRightClickPanel().updateActions();
+        main_mono_.store(mono, std::memory_order_relaxed);
+        to_update_lr_modes_.signal();
     }
 
     void ResponsePanel::run() {
@@ -421,12 +429,13 @@ namespace zlpanel {
         }
         // update lr modes for summing
         if (to_update_lr_modes_.check()) {
+            const auto main_mono = main_mono_.load(std::memory_order_relaxed);
             for (auto& indices : on_lr_indices_) {
                 indices.clear();
             }
             std::fill(is_lr_not_off_flags_.begin(), is_lr_not_off_flags_.end(), false);
             for (size_t band = 0; band < zlp::kBandNum; ++band) {
-                const auto lr_mode = lr_modes_[band].load(std::memory_order::relaxed);
+                const auto lr_mode = main_mono ? zlp::kStereo : lr_modes_[band].load(std::memory_order::relaxed);
                 if (lr_mode != c_lr_modes_[band]) {
                     to_update_lr_flags_[static_cast<size_t>(c_lr_modes_[band])] = true;
                     to_update_lr_flags_[static_cast<size_t>(lr_mode)] = true;

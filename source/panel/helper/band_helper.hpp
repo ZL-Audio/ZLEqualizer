@@ -156,6 +156,9 @@ namespace zlpanel::band_helper {
 
     inline size_t splitBand(PluginProcessor& p, const size_t source,
                             const zlp::FilterStereo stereo1, const zlp::FilterStereo stereo2) {
+        if (p.getMonoInputs().main) {
+            return zlp::kBandNum;
+        }
         const auto destination = findOffBand(p);
         if (destination == zlp::kBandNum) {
             return destination;

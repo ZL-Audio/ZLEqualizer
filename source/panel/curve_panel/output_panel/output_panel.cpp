@@ -49,6 +49,7 @@ namespace zlpanel {
         stereo_box_(combobox_helper::makeStereoIcons(), base.gui,
                     tooltip_helper.getToolTipText(multilingual::kBandStereoMode),
                     {"Stereo", "Left", "Right", "Mid", "Side"}),
+        mono_icon_(*base.mono_icon, juce::BoundsToEnclose::contentBounds),
         stereo_attach_(stereo_box_.getBox(), p.parameters_,
                        zlp::POutputStereo::kID, updater_),
         lookahead_label_("", "Lookahead"),
@@ -107,6 +108,7 @@ namespace zlpanel {
         stereo_box_.getLAF().setOption(juce::PopupMenu::Options().withPreferredPopupDirection(
             juce::PopupMenu::Options::PopupDirection::downwards));
         addAndMakeVisible(stereo_box_);
+        addChildComponent(mono_icon_);
 
         lookahead_label_.setLookAndFeel(&name_laf_);
         lookahead_label_.setJustificationType(juce::Justification::centredRight);
@@ -178,6 +180,7 @@ namespace zlpanel {
 
             stereo_box_.getLAF().setIconSize(static_cast<float>(stereo_box_bound.getHeight()));
             stereo_box_.setBounds(stereo_box_bound.expanded(padding, 0));
+            mono_icon_.setTransformToFit(stereo_box_.getBounds().toFloat(), juce::RectanglePlacement::centred);
         }
         bound.removeFromTop(padding);
         {

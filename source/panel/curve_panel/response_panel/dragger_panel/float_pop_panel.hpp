@@ -36,6 +36,10 @@ namespace zlpanel {
 
         void repaintCallBackSlow();
 
+        void setMono(const bool mono) {
+            combobox_helper::setMono(lr_box_, mono_icon_, mono);
+        }
+
         void updateBand();
 
         int getIdealHeight() const;
@@ -82,6 +86,7 @@ namespace zlpanel {
         int c_ftype_{-1};
 
         zlgui::combobox::CompactCombobox lr_box_;
+        juce::DrawableComponent mono_icon_;
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> lr_attachment_;
 
         zlgui::slider::CompactLinearSlider<false, false, false> freq_slider_;

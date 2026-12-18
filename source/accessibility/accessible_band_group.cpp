@@ -409,6 +409,11 @@ namespace zlaccessibility {
                 structure_changed = true;
             }
         };
+        const auto main_mono = base_.mono_inputs.main;
+        set_visible(stereo_box_, !main_mono);
+        set_visible(split_lr_button_, !main_mono);
+        set_visible(split_ms_button_, !main_mono);
+        set_visible(side_stereo_box_, !base_.mono_inputs.side);
         set_visible(dynamic_group_, dynamic_on);
         if (dynamic_on) {
             const auto automatic = mode_box_.getSelectedItemIndex() == 1;
@@ -473,13 +478,16 @@ namespace zlaccessibility {
             summary += ", " + zlp::POrder::kChoices[order];
         }
 
-        summary += ", " + zlp::PLRMode::kChoices[lr_mode];
+        summary += base_.mono_inputs.main ? ", Mono" : ", " + zlp::PLRMode::kChoices[lr_mode];
 
         if (status == static_cast<int>(zlp::FilterStatus::kBypass)) {
             summary += ", Bypassed";
         }
         if (dynamic_on) {
             summary += ", Dynamic";
+            if (base_.mono_inputs.side) {
+                summary += ", Mono Sidechain";
+            }
         }
         const auto solo_idx = base_.getSoloWholeIdx();
         if (solo_idx == band_index_) {

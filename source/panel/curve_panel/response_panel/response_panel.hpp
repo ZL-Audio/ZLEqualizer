@@ -40,6 +40,8 @@ namespace zlpanel {
 
         void updateSampleRate(double sample_rate);
 
+        void setMainMono(bool mono);
+
         void run() override;
 
         void turnMatchON(bool match_on);
@@ -122,6 +124,7 @@ namespace zlpanel {
 
         std::array<std::atomic<int>, zlp::kBandNum> lr_modes_{};
         std::array<int, zlp::kBandNum> c_lr_modes_{};
+        std::atomic<bool> main_mono_{false};
         zlchore::thread::Notifier to_update_lr_modes_{};
         std::array<std::vector<size_t>, 5> on_lr_indices_{};
         std::array<bool, 5> to_update_lr_flags_{};

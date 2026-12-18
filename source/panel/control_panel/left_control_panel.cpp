@@ -46,6 +46,7 @@ namespace zlpanel {
                    tooltip_helper.getToolTipText(multilingual::kBandSlope)),
         stereo_box_(zlp::PLRMode::kChoices, base.gui,
                     tooltip_helper.getToolTipText(multilingual::kBandStereoMode)),
+        mono_icon_(*base.mono_icon, juce::BoundsToEnclose::contentBounds),
         q_slider_("", base.gui,
                   tooltip_helper.getToolTipText(multilingual::kBandQ), 1.f),
         dynamic_button_(base.gui,
@@ -134,6 +135,7 @@ namespace zlpanel {
             box->getLAF().setOption(popup_option);
             addAndMakeVisible(box);
         }
+        addChildComponent(mono_icon_);
 
         dynamic_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(dynamic_button_);
@@ -234,6 +236,7 @@ namespace zlpanel {
 
         const auto h_padding = (bound.getHeight() - 3 * box_height) / 3;
         stereo_box_.setBounds(bound.removeFromBottom(box_height));
+        mono_icon_.setTransformToFit(stereo_box_.getBounds().toFloat(), juce::RectanglePlacement::centred);
         bound.removeFromBottom(h_padding);
         slope_box_.setBounds(bound.removeFromBottom(box_height));
         bound.removeFromBottom(h_padding);

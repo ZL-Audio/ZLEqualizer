@@ -30,6 +30,12 @@ public:
 
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 
+    void processorLayoutsChanged() override;
+
+    [[nodiscard]] zlstate::MonoInputs getMonoInputs() const {
+        return getInputRouting().monoInputs();
+    }
+
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override;
 
     void processBlock(juce::AudioBuffer<double>& buffer, juce::MidiBuffer&) override;
@@ -93,24 +99,38 @@ private:
         kInvalid
     };
 
+    struct InputRouting {
+        ChannelLayout layout;
+        bool external_side;
+
+        [[nodiscard]] zlstate::MonoInputs monoInputs() const {
+            const bool main = layout == kMain1Aux0 || layout == kMain1Aux1 || layout == kMain1Aux2;
+            const bool use_aux = external_side && layout != kMain1Aux0 && layout != kMain2Aux0;
+            return {main, use_aux ? (layout == kMain1Aux1 || layout == kMain2Aux1) : main};
+        }
+    };
+
     std::atomic<float> &ext_side_, &bypass_;
-    ChannelLayout channel_layout_{kInvalid};
+    std::atomic<ChannelLayout> channel_layout_{kMain2Aux2};
 
     std::atomic<double> sample_rate_{48000.0};
     std::atomic<bool> has_processed_{false};
 
     bool update_channel_layout_per_call_{false};
 
-    void updateChannelLayout();
+    [[nodiscard]] InputRouting getInputRouting() const {
+        return {.layout = channel_layout_.load(std::memory_order::relaxed),
+                .external_side = ext_side_.load(std::memory_order::relaxed) > .5f};
+    }
 
     template <bool bypass, typename FloatType>
     void processBlockInternal(juce::AudioBuffer<FloatType>& buffer);
 
     template <bool bypass>
-    void processChunk(juce::AudioBuffer<float>& buffer, int start, size_t num_samples, bool c_ext_side);
+    void processChunk(juce::AudioBuffer<float>& buffer, int start, size_t num_samples, InputRouting routing);
 
     template <bool bypass>
-    void processChunk(juce::AudioBuffer<double>& buffer, int start, size_t num_samples, bool c_ext_side);
+    void processChunk(juce::AudioBuffer<double>& buffer, int start, size_t num_samples, InputRouting routing);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
 };

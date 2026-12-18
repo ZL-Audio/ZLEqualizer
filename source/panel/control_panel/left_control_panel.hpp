@@ -40,6 +40,10 @@ namespace zlpanel {
 
         void repaintCallBackSlow();
 
+        void setMono(const bool mono) {
+            combobox_helper::setMono(stereo_box_, mono_icon_, mono);
+        }
+
         void updateBand();
 
         void updateFreqMax(double freq_max);
@@ -80,6 +84,7 @@ namespace zlpanel {
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> slope_attachment_;
 
         zlgui::combobox::CompactCombobox stereo_box_;
+        juce::DrawableComponent mono_icon_;
         std::unique_ptr<zlgui::attachment::ComboBoxAttachment<true>> stereo_attachment_;
 
         zlgui::slider::TwoValueRotarySlider<false, false, false> q_slider_;

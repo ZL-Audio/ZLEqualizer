@@ -67,6 +67,7 @@ namespace zlpanel {
         }(), base.gui, tooltip_helper.getToolTipText(multilingual::kBandType), {}),
         lr_box_(combobox_helper::makeStereoIcons(), base.gui,
                 tooltip_helper.getToolTipText(multilingual::kBandStereoMode)),
+        mono_icon_(*base.mono_icon, juce::BoundsToEnclose::contentBounds),
         freq_slider_("", base.gui, tooltip_helper.getToolTipText(multilingual::kBandFreq)) {
         control_background_.setBufferedToImage(true);
         addAndMakeVisible(control_background_);
@@ -134,6 +135,7 @@ namespace zlpanel {
 
         combobox_helper::setupBandStereoBox(lr_box_);
         addAndMakeVisible(lr_box_);
+        addChildComponent(mono_icon_);
 
         freq_slider_.setFontScale(1.25f);
         freq_slider_.getSlider().setDraggingEnabled(false);
@@ -165,6 +167,7 @@ namespace zlpanel {
         ftype_box_.setBounds(top_bound.removeFromLeft(button_size).reduced(box_inset));
         top_bound.removeFromLeft(padding);
         lr_box_.setBounds(top_bound.removeFromLeft(button_size).reduced(box_inset));
+        mono_icon_.setTransformToFit(lr_box_.getBounds().toFloat(), juce::RectanglePlacement::centred);
 
         auto bottom_bound = bound.removeFromBottom(button_size);
         solo_button_.setBounds(bottom_bound.removeFromLeft(button_size));

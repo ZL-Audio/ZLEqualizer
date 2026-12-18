@@ -18,6 +18,15 @@
 #include "../../state/state_definitions.hpp"
 
 namespace zlpanel::combobox_helper {
+    inline void setMono(zlgui::combobox::CompactCombobox& box, juce::DrawableComponent& icon, const bool mono) {
+        if (mono) {
+            box.getBox().hidePopup();
+            box.getLAF().setBoxAlpha(0.f);
+        }
+        box.setVisible(!mono);
+        icon.setVisible(mono);
+    }
+
     [[nodiscard]] inline std::vector<std::unique_ptr<juce::Drawable>> makeStereoIcons() {
         std::vector<std::unique_ptr<juce::Drawable>> icons;
         icons.emplace_back(

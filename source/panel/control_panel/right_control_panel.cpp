@@ -30,6 +30,7 @@ namespace zlpanel {
                       true, tooltip_helper.getToolTipText(multilingual::kBandDynamicExtra)),
         side_lr_box_(combobox_helper::makeStereoIcons(), base.gui,
                      tooltip_helper.getToolTipText(multilingual::kBandSideStereoMode)),
+        mono_icon_(*base.mono_icon, juce::BoundsToEnclose::contentBounds),
         link_button_(base.gui,
                      juce::Drawable::createFromImageData(BinaryData::link_svg, BinaryData::link_svgSize),
                      true, tooltip_helper.getToolTipText(multilingual::kBandDynamicSideLink)),
@@ -79,6 +80,7 @@ namespace zlpanel {
 
         combobox_helper::setupBandStereoBox(side_lr_box_);
         addAndMakeVisible(side_lr_box_);
+        addChildComponent(mono_icon_);
 
         link_button_.setImageAlpha(.5f, .75f, 1.f, 1.f);
         addAndMakeVisible(link_button_);
@@ -188,6 +190,7 @@ namespace zlpanel {
 
         const auto box_inset = bypass_button_.getButton().getEdgeIndent() / 2;
         side_lr_box_.setBounds(side.removeFromLeft(button_height).reduced(box_inset));
+        mono_icon_.setTransformToFit(side_lr_box_.getBounds().toFloat(), juce::RectanglePlacement::centred);
         side.removeFromLeft(padding);
         slope_box_.setBounds(side.removeFromRight(slider_width));
         side.removeFromRight(padding);

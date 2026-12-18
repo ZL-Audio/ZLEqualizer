@@ -14,6 +14,11 @@
 namespace zlstate {
     inline constexpr int kVersionHint = 1;
 
+    struct MonoInputs {
+        bool main{false};
+        bool side{false};
+    };
+
 #ifdef ZL_EQ_BAND_NUM
     inline constexpr size_t kBandNum = ZL_EQ_BAND_NUM;
 #else

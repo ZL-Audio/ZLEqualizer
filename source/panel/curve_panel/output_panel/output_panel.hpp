@@ -42,6 +42,10 @@ namespace zlpanel {
 
         void repaintCallBackSlow();
 
+        void setMono(const bool mono) {
+            combobox_helper::setMono(stereo_box_, mono_icon_, mono);
+        }
+
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
@@ -71,6 +75,7 @@ namespace zlpanel {
         zlgui::attachment::ButtonAttachment<true> phase_attach_;
 
         zlgui::combobox::CompactCombobox stereo_box_;
+        juce::DrawableComponent mono_icon_;
         zlgui::attachment::ComboBoxAttachment<true> stereo_attach_;
 
         juce::Label lookahead_label_;

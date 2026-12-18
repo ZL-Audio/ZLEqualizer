@@ -8,8 +8,17 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "ui_state.hpp"
+#include "BinaryData.h"
 
 namespace zlgui {
+    UIState::UIState(juce::AudioProcessorValueTreeState& apvts) :
+        gui({kColourMaps.begin(), kColourMaps.end()}, zlstate::PColourMapIdx::kChoices),
+        state(apvts) {
+        loadFromAPVTS();
+        mono_icon = juce::Drawable::createFromImageData(BinaryData::mono_svg, BinaryData::mono_svgSize);
+        mono_icon->replaceColour(juce::Colours::black, gui.getTextColour());
+    }
+
     void UIState::loadFromAPVTS() {
         for (size_t i = 0; i < kColourNum; ++i) {
             const auto r = static_cast<juce::uint8>(std::round(loadPara(std::string(kColourNames[i]) + "_r")));

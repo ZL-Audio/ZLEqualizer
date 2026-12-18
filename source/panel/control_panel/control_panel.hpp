@@ -40,6 +40,14 @@ namespace zlpanel {
 
         void updateSampleRate(double sample_rate);
 
+        void setMainMono(const bool mono) {
+            left_control_panel_.setMono(mono);
+        }
+
+        void setSideMono(const bool mono) {
+            right_control_panel_.setMono(mono);
+        }
+
     private:
         zlgui::UIState& base_;
 

@@ -31,7 +31,6 @@
 #include "stereo_fir_processor.hpp"
 
 #include "../dsp/analyzer/analyzer_base/analyzer_sender_base.hpp"
-// #include "../dsp/eq_match/eq_match_analyzer.hpp"
 #include "../dsp/splitter/inplace_ms_splitter.hpp"
 #include "../dsp/histogram/histogram.hpp"
 
@@ -66,6 +65,9 @@ namespace zlp {
         void prepare(double sample_rate, size_t max_num_samples);
 
         void preparePendingFIRForStoppedRestore();
+
+        // call once per host block on the audio thread
+        void setMonoInputs(bool main_mono, bool side_mono);
 
         template <bool bypass = false>
         void process(std::array<double*, 2> main_pointers,
@@ -151,10 +153,7 @@ namespace zlp {
         }
 
         void setSideLRMS(const size_t idx, const FilterStereo stereo) {
-            auto& params = dynamic_parameters_[idx];
-            if (params.side_lrms.exchange(stereo, std::memory_order::relaxed) != stereo) {
-                params.reset_auto_threshold.signal();
-            }
+            dynamic_parameters_[idx].side_lrms.store(stereo, std::memory_order::relaxed);
             to_update_.signal();
         }
 
@@ -384,6 +383,7 @@ namespace zlp {
         std::vector<size_t> not_off_total_{};
         zlchore::thread::Notifier to_update_status_{false};
         // filter l/r/m/s
+        bool c_main_mono_{false}, c_side_mono_{false};
         std::array<std::atomic<FilterStereo>, kBandNum> lrms_{};
         std::array<FilterStereo, kBandNum> c_lrms_{};
         zlchore::thread::Notifier to_update_lrms_{false};
@@ -568,6 +568,7 @@ namespace zlp {
         // audio-thread cached dynamic settings
         std::array<bool, kBandNum> c_dynamic_on_{};
         std::array<FilterStereo, kBandNum> c_side_lrms_{};
+        bool side_layout_changed_{false};
         bool is_side_ms_on_{false};
         std::array<bool, kBandNum> c_dynamic_th_relative_{};
         std::array<bool, kBandNum> c_dynamic_th_auto_{};

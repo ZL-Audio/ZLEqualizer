@@ -8,49 +8,38 @@ LICENSE and CODE are available at [https://github.com/ZL-Audio/ZLEqualizer](http
 
 BREAKING CHANGES
 
-- split dynamic threshold controls into `Abs`/`Rel` and `Manual`/`Auto`
-  - new bands default to `Abs` and `Auto`
-  - each reference remembers its own manual threshold, and `Auto` has a shared offset of ±12 dB
-  - `Auto` adjusts the threshold and knee from the side-chain signal. `Knee %` scales the automatic knee from 0% to 200%, with 100% as the default
-  - `Manual` recalls the saved threshold and knee width
-  - older presets and automation for the previous threshold controls need to be set up again
-- limit the maximum UI font scale to 0.9 to fit the wider dynamic panel
-- replace `Side Swap` with an independent side-chain channel selector for each dynamic band
-  - each time you enable dynamics in the editor, the side-chain copies the main band's current stereo mode
+- reconfigure dynamic thresholds in older presets and update threshold automation. New bands default to `Abs` and `Auto`
+  - `Manual` recalls separate `Abs` and `Rel` thresholds and the saved knee width
+  - `Auto` adjusts threshold and knee to the side-chain level. Both references share a ±12 dB offset. `Knee %` ranges from 0% to 200% (default 100%)
+- remap `Side Swap` automation to the new per-band `Side Stereo Mode`
+  - enabling dynamics in the editor copies the band's channel setting to the side-chain
   - older sessions, presets and copied bands default to `Stereo` for the side-chain
-  - automation targeting `Side Swap` must be remapped to `Side Stereo Mode`
-- adjust the de-cramping algorithms to make it match analog prototype better
-  - most filter structures will change slightly; `Parallel` changes significantly
-- improve `Flat Tilt` accuracy to make it match the straight line better
-  - its response changes slightly at low/high end
-- improve `EQ Match` process
-  - `EQ Match` becomes much faster; changing filter number now introduces more changes
-  - `EQ Match` now carries settings if the UI is not closed
-  - `EQ Match` now provides a reset button
-- add a new slider style & a new value display style
-  - the new styles become default; you can still switch to the old style via UI Setting - `Other`
+- on mono tracks, both bands of a saved L/R or M/S split now process the full signal
+- filters more closely match their analog models, especially in `Parallel` mode
+- `Flat Tilt` changes slightly at low and high frequencies
+- changing the band count has a greater effect on `EQ Match` results
+- sliders and value displays have new default styles. Restore the old styles under `Other` in UI settings
+- the maximum font scale is now 0.9
 
 ### Bug Fixes
 
+- fix stereo side-chain solo on mono tracks
 - prevent silence from affecting automatic thresholds
-- fix adjusting `Q` and `Slope` with the mouse wheel while dragging on the response curve
-- fix `Parallel` filter structure processing inactive channels
+- fix mouse wheel adjustments to `Q` and `Slope` while dragging a band
+- stop `Parallel` mode from processing inactive channels
 
 ### New Features
 
-- add pass scale (`SCALE`) control for `Low Pass` and `High Pass` filters
+- add `SCALE` to `Low Pass` and `High Pass` filters
 
 ### Improvements
 
-- improve DSP performance
-- improve GUI performance
-- reduce memory usage significantly
-- update and expand multilingual tooltips
-
-### Others
-
-- adjust filter type popup icon alignment in the floating band panel
-- adjust default dynamic target gain direction for near-zero gain bands
+- show a mono icon instead of channel selectors for mono inputs. Saved settings and automation resume in stereo
+- `EQ Match` runs faster, remembers settings while the editor is open and adds a reset button
+- improve audio and interface performance and reduce memory use
+- expand multilingual tooltips
+- align filter icons in the floating band menu
+- adjust the default target gain direction for dynamic bands near 0 dB
 
 ## 1.4.2
 

@@ -246,6 +246,11 @@ namespace zlaccessibility {
             }
         }
 
+        const auto main_mono = base_.mono_inputs.main;
+        if (output_stereo_box_.isVisible() == main_mono) {
+            output_stereo_box_.setVisible(!main_mono);
+            output_group_.setTitle(main_mono ? "Mono Output Controls" : "Output Controls");
+        }
         syncActiveBandGroups();
         syncSmoothBoxVisibility();
         syncLoudnessMatchToggle();
@@ -430,7 +435,7 @@ namespace zlaccessibility {
     void AccessibleLayer::splitBand(const size_t band1,
                                     const zlp::FilterStereo stereo1,
                                     const zlp::FilterStereo stereo2) {
-        if (band1 >= zlp::kBandNum) {
+        if (band1 >= zlp::kBandNum || base_.mono_inputs.main) {
             return;
         }
         const auto band2 = zlpanel::band_helper::splitBand(p_ref_, band1, stereo1, stereo2);

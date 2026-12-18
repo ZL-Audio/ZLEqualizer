@@ -141,12 +141,10 @@ namespace zlgui {
     class UIState {
     public:
         UIBase gui;
+        zlstate::MonoInputs mono_inputs;
+        std::unique_ptr<juce::Drawable> mono_icon;
 
-        explicit UIState(juce::AudioProcessorValueTreeState& apvts) :
-            gui({kColourMaps.begin(), kColourMaps.end()}, zlstate::PColourMapIdx::kChoices),
-            state(apvts) {
-            loadFromAPVTS();
-        }
+        explicit UIState(juce::AudioProcessorValueTreeState& apvts);
 
         juce::Colour getColourByIdx(ColourIdx idx) const {
             const auto index = static_cast<size_t>(idx);
@@ -155,6 +153,9 @@ namespace zlgui {
         }
 
         void setColourByIdx(const ColourIdx idx, const juce::Colour colour) {
+            if (idx == kTextColour && mono_icon != nullptr) {
+                mono_icon->replaceColour(gui.getTextColour(), colour);
+            }
             const auto index = static_cast<size_t>(idx);
             if (index < kThemeColourNum) {
                 gui.setThemeColour(static_cast<ThemeColour>(index), colour);

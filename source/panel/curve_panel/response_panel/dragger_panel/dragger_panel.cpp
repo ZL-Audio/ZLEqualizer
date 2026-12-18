@@ -164,6 +164,9 @@ namespace zlpanel {
             side_dragger_.setVisible(false);
         }
         float_pop_panel_.updateBand();
+        if (right_click_panel_.isVisible()) {
+            right_click_panel_.updateActions();
+        }
     }
 
     void DraggerPanel::updateSampleRate(const double sample_rate) {
