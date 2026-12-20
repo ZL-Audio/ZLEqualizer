@@ -75,10 +75,11 @@ namespace zlp {
                      size_t num_samples);
 
         void setFilterStructure(const FilterStructure filter_structure) {
-            filter_structure_.store(filter_structure, std::memory_order::relaxed);
+            // order the request and the ready check against the engine reset in prepare()
+            filter_structure_.store(filter_structure, std::memory_order::seq_cst);
             if (isFIRStructure(filter_structure)) {
                 const auto slot = firModeIndex(filter_structure);
-                if (ready_fir_engines_[slot].load(std::memory_order::acquire) == nullptr) {
+                if (ready_fir_engines_[slot].load(std::memory_order::seq_cst) == nullptr) {
                     triggerAsyncUpdate();
                 }
             }
@@ -453,10 +454,7 @@ namespace zlp {
         using SideInputs = std::array<std::span<double*>, 5>;
         // side-chain filters
         std::array<zldsp::filter::TDF<double, kFilterSize / 2>, kBandNum> side_filters_{};
-        // corrections
-        bool c_correction_enabled_{false};
-        bool force_update_correction_{false};
-        // update indices
+        // bands whose FIR correction needs updating
         std::array<bool, kBandNum> res_update_flags_{};
         // correction indices for stereo/l/r/m/s
         struct CorrectionIndices {
@@ -470,7 +468,6 @@ namespace zlp {
                          const std::array<bool, kBandNum>& dynamic_on);
         };
 
-        std::atomic<int> correction_latency_{0};
         bool to_update_correction_indices_{false};
         CorrectionIndices correction_indices_{};
         static constexpr size_t kNumFIRModes = 3;
@@ -525,16 +522,22 @@ namespace zlp {
 
         static std::unique_ptr<FIREngine> createFIREngine(size_t slot, double sample_rate);
 
-        bool ensureFIRReadyLocked(FilterStructure structure);
+        FIREngine* prepareRequestedFIRLocked();
 
-        void preparePendingFIR();
+        void prepareLatencyLocked();
+
+        bool updateLatency(const FIREngine* engine, int delay_samples);
 
         void publishLatency();
 
-        // lazy FIR preparation state (mutexes are never taken on the audio thread)
+        // lazy FIR preparation (never locked in process())
         double sample_rate_{48000.0};
         std::mutex fir_mutex_{};
         double prepared_sample_rate_{0.0};
+        enum class LatencyPublishState { kIdle, kPublishing, kPending };
+        std::atomic<LatencyPublishState> latency_publish_state_{LatencyPublishState::kIdle};
+        // total FIR and lookahead latency in samples
+        std::atomic<int> latency_samples_{0};
         std::unique_ptr<FIRDesigners> owned_res_designers_{};
         std::array<std::unique_ptr<FIREngine>, kNumFIRModes> owned_fir_engines_{};
         // lock-free publication pointers read by the audio thread
@@ -543,11 +546,6 @@ namespace zlp {
         // audio-thread cached active pointers for current c_filter_structure_
         FIRDesigners* c_res_designers_{nullptr};
         FIREngine* c_active_fir_{nullptr};
-        // serializes host setLatencySamples() across prepare(), handleAsyncUpdate(), and stopped restores
-        std::recursive_mutex latency_mutex_{};
-        // message-thread-only re-entrancy coalescing for nested message dispatch inside setLatencySamples()
-        bool in_async_update_{false};
-        bool async_update_retriggered_{false};
 
         // dynamic parameters shared with the audio thread
         struct DynamicParameters {
@@ -665,9 +663,10 @@ namespace zlp {
         // lookahead
         std::atomic<double> delay_second_{0.};
         zlchore::thread::Notifier to_update_delay_{false};
-        std::atomic<int> delay_latency_{0};
         bool c_delay_on_{false};
         zldsp::delay::IntegerDelay<double> delay_{};
+
+        double getRequestedDelaySeconds() const;
 
         void prepareBuffer();
 
@@ -686,8 +685,6 @@ namespace zlp {
         void updateSideFilterParameters(size_t i);
 
         void prepareFilters(bool structure_changed, bool update_lrms);
-
-        void prepareCorrectionIndices();
 
         void prepareCorrection();
 
