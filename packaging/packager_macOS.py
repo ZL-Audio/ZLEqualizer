@@ -1,3 +1,4 @@
+import argparse
 import os
 import re
 import sys
@@ -6,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 def require_package(path, command):
@@ -34,22 +36,19 @@ def attach_icon(package_path):
         print(f"Warning: could not attach installer icon: {error}", file=sys.stderr)
 
 
-def build_package():
+def build_package(artifact_name):
 
     project_name = os.getenv("PROJECT_NAME", "Pamplejuce")
     product_name = os.getenv("PRODUCT_NAME", "Pamplejuce Demo")
     version = os.getenv("VERSION", "0.0.0")
     bundle_id = os.getenv("BUNDLE_ID", "")
     build_dir = os.getenv("BUILD_DIR", "")
-    artifact_name = os.getenv("ARTIFACT_NAME", "")
     developer_id_app = os.getenv("DEVELOPER_ID_APPLICATION", "")
     macos_arch = os.getenv("MACOS_ARCH", "x86_64,arm64")
     macos_deployment_target = os.getenv("MACOS_DEPLOYMENT_TARGET", "").strip()
 
     if not build_dir.strip():
         raise ValueError("BUILD_DIR must be set and nonempty")
-    if not artifact_name.strip():
-        raise ValueError("ARTIFACT_NAME must be set and nonempty")
     if not re.fullmatch(r"[1-9][0-9]*(?:\.[0-9]+){0,2}", macos_deployment_target):
         raise ValueError("MACOS_DEPLOYMENT_TARGET must be a numeric macOS version matching "
                          "the deployment target used to build the packaged artifacts")
@@ -168,9 +167,49 @@ def build_package():
     print("")
 
 
+def build_dmg(artifact_name):
+    package = Path.cwd() / f"{artifact_name}.pkg"
+    require_package(package, "Final packaging")
+    with tempfile.TemporaryDirectory(dir=package.parent) as temporary_dir:
+        source = Path(temporary_dir) / "contents"
+        source.mkdir()
+        # Stage only the final installer, preserving its icon and other metadata.
+        os.link(package, source / package.name)
+
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            # A failed attempt can leave a partial image behind.
+            image = Path(temporary_dir) / f"{attempt}.dmg"
+            result = subprocess.run(
+                ["diskutil", "image", "create", "from", "--volumeName", package.stem,
+                 "--format", "UDZO", source, image],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(result.stdout, end="")
+            if result.returncode == 0:
+                require_package(image, "diskutil")
+                output = image.replace(package.with_suffix(".dmg"))
+                print(f"Created {output.name}")
+                return
+            busy = re.search(r"\b(?:resource (?:is )?busy|EBUSY)\b", result.stdout, re.IGNORECASE)
+            if not busy or attempt == max_attempts:
+                result.check_returncode()
+            delay = 2 * attempt
+            print(f"Resource busy. Retrying DMG creation in {delay} seconds.")
+            time.sleep(delay)
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dmg", action="store_true", help="Create a DMG from the final installer package")
+    args = parser.parse_args()
     try:
-        build_package()
+        artifact_name = os.getenv("ARTIFACT_NAME", "")
+        if not artifact_name.strip():
+            raise ValueError("ARTIFACT_NAME must be set and nonempty")
+        if args.dmg:
+            build_dmg(artifact_name)
+        else:
+            build_package(artifact_name)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Packaging failed: {error}", file=sys.stderr)
         return 1

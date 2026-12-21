@@ -129,13 +129,7 @@ jobs:
 
       - name: Create DMG (macOS)
         if: ${{ runner.os == 'macOS' }}
-        run: |
-          mkdir "${{ env.ARTIFACTS_PATH }}/dmgtmp"
-          mv "${{ env.ARTIFACT_NAME }}.pkg" "${{ env.ARTIFACTS_PATH }}/dmgtmp"
-          hdiutil create "${{ env.ARTIFACTS_PATH }}/tmp.dmg" -ov -volname "${{ env.ARTIFACT_NAME }}" -fs HFS+ -srcfolder "${{ env.ARTIFACTS_PATH }}/dmgtmp" -format UDRW
-          sync
-          sleep 5
-          hdiutil convert "${{ env.ARTIFACTS_PATH }}/tmp.dmg" -format UDZO -o "${{ env.ARTIFACT_NAME }}.dmg"
+        run: python3 -u packaging/packager_macOS.py --dmg
 
       - name: Upload DMG (macOS)
         if: ${{ runner.os == 'macOS' }}
