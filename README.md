@@ -61,7 +61,11 @@ After building, the plugins should have been copied to the corresponding folders
 
 ## Code Signing Policy
 
-Code signing for Windows releases via [SignPath.io](https://signpath.io/) and the [SignPath Foundation](https://signpath.org/) is currently pending approval. Once enabled, official Windows release installers built from this repository via GitHub Actions will be signed. [zsliu98](https://github.com/zsliu98) is the sole Maintainer (with direct push/merge access), Reviewer, and Approver; external contributions are submitted via pull requests and reviewed before merging. Multi-factor authentication (MFA) is enforced on GitHub and SignPath.
+ZL Equalizer 2 is eligible for the SignPath Foundation program. The production certificate is pending. Once enabled, the [release workflow](.github/workflows/cmake_release.yml) will sign each Windows MSI and the standalone, LV2 and VST3 binaries it contains.
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+[zsliu98](https://github.com/zsliu98) is the sole Maintainer (with direct push/merge access), Reviewer, and Approver. External contributions are submitted via pull requests and reviewed before merging. Multi-factor authentication (MFA) is enforced on GitHub and SignPath.
 
 ## Privacy Policy
 

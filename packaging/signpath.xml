@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <!-- Supply the CMake VERSION string, e.g. 1.4.2, from the build. -->
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <!-- Each include must match exactly once. Use the filenames from Actions. -->
+    <msi-file-set subject="ZL Equalizer 2" author="ZL">
+      <include path="ZL Equalizer 2-${version}-Windows-x86-64.msi" />
+      <include path="ZL Equalizer 2-${version}-Windows-x86-64-AVX2.msi" />
+      <include path="ZL Equalizer 2-${version}-Windows-arm64.msi" />
+      <for-each>
+        <!-- Match only our executable, LV2 library and the binary inside the VST3 bundle. -->
+        <pe-file-set product-name="ZL Equalizer 2" product-version="${version}" company-name="ZL">
+          <include path="**/ZL Equalizer 2.exe" />
+          <include path="**/ZL Equalizer 2.lv2/ZL Equalizer 2.dll" />
+          <include path="**/ZL Equalizer 2.vst3/Contents/*-win/ZL Equalizer 2.vst3" />
+          <for-each>
+            <authenticode-sign />
+          </for-each>
+        </pe-file-set>
+        <authenticode-sign />
+      </for-each>
+    </msi-file-set>
+  </zip-file>
+</artifact-configuration>
