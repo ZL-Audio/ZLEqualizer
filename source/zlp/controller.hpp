@@ -64,6 +64,10 @@ namespace zlp {
 
         void prepare(double sample_rate, size_t max_num_samples);
 
+        [[nodiscard]] bool isPrepared() const noexcept {
+            return prepared_.load(std::memory_order::seq_cst);
+        }
+
         void preparePendingFIRForStoppedRestore();
 
         // call once per host block on the audio thread
@@ -77,7 +81,7 @@ namespace zlp {
         void setFilterStructure(const FilterStructure filter_structure) {
             // order the request and the ready check against the engine reset in prepare()
             filter_structure_.store(filter_structure, std::memory_order::seq_cst);
-            if (isFIRStructure(filter_structure)) {
+            if (isFIRStructure(filter_structure) && isPrepared()) {
                 const auto slot = firModeIndex(filter_structure);
                 if (ready_fir_engines_[slot].load(std::memory_order::seq_cst) == nullptr) {
                     triggerAsyncUpdate();
@@ -532,6 +536,7 @@ namespace zlp {
 
         // lazy FIR preparation (never locked in process())
         double sample_rate_{48000.0};
+        std::atomic<bool> prepared_{false};
         std::mutex fir_mutex_{};
         double prepared_sample_rate_{0.0};
         enum class LatencyPublishState { kIdle, kPublishing, kPending };

@@ -130,7 +130,7 @@ namespace zlp {
 
     Controller::FIREngine* Controller::prepareRequestedFIRLocked() {
         const auto structure = filter_structure_.load(std::memory_order::seq_cst);
-        if (prepared_sample_rate_ <= 0.0 || !isFIRStructure(structure)) {
+        if (!isPrepared() || !isFIRStructure(structure)) {
             return nullptr;
         }
         const auto slot = firModeIndex(structure);
@@ -158,7 +158,7 @@ namespace zlp {
     void Controller::preparePendingFIRForStoppedRestore() {
         {
             std::scoped_lock lock{fir_mutex_};
-            if (prepared_sample_rate_ <= 0.0) {
+            if (!isPrepared()) {
                 return;
             }
             prepareLatencyLocked();
@@ -167,11 +167,21 @@ namespace zlp {
     }
 
     void Controller::prepare(const double sample_rate, const size_t max_num_samples) {
-        sample_rate_ = sample_rate;
         c_filter_structure_ = kMinimum;
         c_active_fir_ = nullptr;
         c_res_designers_ = nullptr;
+        if (!std::isfinite(sample_rate) || sample_rate <= 0.0) {
+            {
+                std::scoped_lock lock{fir_mutex_};
+                prepared_.store(false, std::memory_order::seq_cst);
+                cancelPendingUpdate();
+                updateLatency(nullptr, 0);
+            }
+            publishLatency();
+            return;
+        }
 
+        sample_rate_ = sample_rate;
         side_ms_buffer_.prepare(max_num_samples);
         side_buffer_.prepare(max_num_samples);
         parallel_dry_.prepare(max_num_samples);
@@ -251,6 +261,8 @@ namespace zlp {
                     }
                 }
             }
+            // enable async updates before reading the request to avoid missing a concurrent change
+            prepared_.store(true, std::memory_order::seq_cst);
             prepareLatencyLocked();
         }
         publishLatency();
@@ -712,6 +724,9 @@ namespace zlp {
     template <bool bypass>
     void Controller::process(std::array<double*, 2> main_pointers, std::array<double*, 2> side_pointers,
                              const size_t num_samples) {
+        if (!isPrepared()) {
+            return;
+        }
         prepareBuffer();
         if (c_delay_on_) {
             delay_.process(main_pointers, num_samples);
