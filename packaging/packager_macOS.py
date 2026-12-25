@@ -126,7 +126,7 @@ def build_package(artifact_name):
                 signing_command.append("--deep")
             subprocess.run(signing_command, check=True)
 
-        identifier = "{}.{}.{}.pkg".format(bundle_id, project_name, extension)
+        identifier = f"{bundle_id}.{extension}.pkg"
         pkg_path = build_path / "{}.{}.pkg".format(product_name, extension).replace(" ", "_")
 
         subprocess.run(

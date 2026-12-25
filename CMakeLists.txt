@@ -37,7 +37,7 @@ set(COMPANY_NAME "ZL")
 set(PLUGIN_MANUFACTURER_CODE "Zliu")
 
 # Change me! Used for the MacOS bundle identifier (and signing)
-set(BUNDLE_ID "com.zlaudio.plugins")
+set(BUNDLE_ID "com.zlaudio.plugins.ZLEqualizer2")
 
 set(LV2URI "https://github.com/ZL-Audio/ZLEqualizer2")
 
