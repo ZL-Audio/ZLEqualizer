@@ -193,7 +193,11 @@ namespace zlaccessibility {
         int cached_slope_{-1};
         int cached_side_ftype_{-1};
         bool syncing_{false};
-        juce::String last_summary_;
+
+        /**
+         * update the group title and notify screen readers only when the summary changes
+         */
+        void syncBandSummary();
 
         /**
          * adjust control availability for the filter type, channel layout and threshold mode

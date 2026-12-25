@@ -909,6 +909,8 @@ namespace zlaccessibility {
             old_editor->removeListener(this);
             old_editor->removeKeyListener(&editor_key_interceptor_);
             detachAncestorWatchers();
+            // prevent automatic focus transfer when removing the editor
+            old_editor->giveAwayKeyboardFocus();
             if (overlay_host_ != nullptr) {
                 overlay_host_->unmountEditor(*old_editor);
             } else {

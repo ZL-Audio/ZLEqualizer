@@ -149,6 +149,11 @@ namespace zlaccessibility {
             slider->setOverlayHost(overlay_host);
         }
 
+        // refresh the band title before focus returns from the text editor
+        for (auto* slider : {&freq_slider_, &gain_slider_, &pass_scale_slider_, &q_slider_}) {
+            slider->setOnUserEdit([this]() { syncBandSummary(); });
+        }
+
         freq_slider_.setValueFormatter(formatFrequency);
         freq_slider_.setCustomStringParser(zlpanel::freq_note::getFrequencyFromNote);
         addAndMakeVisible(freq_slider_);
@@ -333,10 +338,12 @@ namespace zlaccessibility {
         }
         syncEnableStates();
         syncSoloToggles();
+        syncBandSummary();
+    }
 
+    void AccessibleBandGroup::syncBandSummary() {
         const auto summary = buildBandSummary();
-        if (summary != last_summary_) {
-            last_summary_ = summary;
+        if (summary != getTitle()) {
             setTitle(summary);
             if (auto* handler = getAccessibilityHandler()) {
                 handler->notifyAccessibilityEvent(juce::AccessibilityEvent::titleChanged);
