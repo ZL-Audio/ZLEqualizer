@@ -79,6 +79,7 @@ jobs:
           simd: ${{ matrix.simd }}
           architecture: ${{ matrix.architecture }}
           vcvars-script: ${{ matrix.vcvars_script }}
+          cmake-extra-args: -DZL_ACCESSIBILITY=ON
 
       - name: Set additional env vars for next steps
         shell: bash
