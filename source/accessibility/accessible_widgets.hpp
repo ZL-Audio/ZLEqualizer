@@ -25,10 +25,21 @@
 #include "../gui/interface_definitions.hpp"
 
 namespace zlaccessibility {
+    /**
+     * announce an action result or validation error through the owning layer
+     * @param source the layer or one of its descendants
+     * @param message the text for the screen reader
+     * @param priority the requested announcement priority
+     * @note on Windows the editor must have focus when queuing and delivering the message
+     */
     void announce(juce::Component& source, const juce::String& message,
                   juce::AccessibilityHandler::AnnouncementPriority priority =
                       juce::AccessibilityHandler::AnnouncementPriority::medium);
 
+    /**
+     * units accepted when parsing slider text
+     * @note kNormalizedPercent converts 50% to 0.5 and leaves a bare 0.5 unchanged
+     */
     enum class UnitKind {
         kUnitless,
         kFrequency,
@@ -38,6 +49,9 @@ namespace zlaccessibility {
         kNormalizedPercent
     };
 
+    /**
+     * suppress painting of the keyboard controls over the main panel
+     */
     class NoPaintLookAndFeel final : public juce::LookAndFeel_V4 {
     public:
         NoPaintLookAndFeel() {
@@ -72,6 +86,9 @@ namespace zlaccessibility {
         }
     };
 
+    /**
+     * format a frequency in Hz, switching to kHz at 1000 Hz
+     */
     inline juce::String formatFrequency(const double hz) {
         char buf[32];
         if (hz >= 10000.0) {
@@ -84,6 +101,9 @@ namespace zlaccessibility {
         return {buf};
     }
 
+    /**
+     * include the gain sign unless the value rounds to zero
+     */
     inline juce::String formatSignedDecibels(const double db) {
         char buf[32];
         if (std::abs(db) < 0.05) {
@@ -93,6 +113,9 @@ namespace zlaccessibility {
         return {buf};
     }
 
+    /**
+     * format a level in dB without a leading plus sign or negative zero
+     */
     inline juce::String formatDecibels(const double db) {
         char buf[32];
         if (std::abs(db) < 0.05) {
@@ -102,6 +125,9 @@ namespace zlaccessibility {
         return {buf};
     }
 
+    /**
+     * retain more decimal places for small Q values
+     */
     inline juce::String formatQ(const double q) {
         char buf[32];
         if (q < 1.0) {
@@ -114,6 +140,9 @@ namespace zlaccessibility {
         return {buf};
     }
 
+    /**
+     * format a duration in milliseconds, switching to seconds at 1000 ms
+     */
     inline juce::String formatMilliseconds(const double ms) {
         char buf[32];
         if (ms >= 1000.0) {
@@ -124,6 +153,10 @@ namespace zlaccessibility {
         return {buf};
     }
 
+    /**
+     * format a percentage with at most one decimal place
+     * @param pct the value in percentage points
+     */
     inline juce::String formatPercent(const double pct) {
         char buf[32];
         if (std::abs(pct - std::round(pct)) < 0.05) {
@@ -134,6 +167,13 @@ namespace zlaccessibility {
         return {buf};
     }
 
+    /**
+     * parse a slider value and convert any unit suffix before range snapping
+     * @param raw_text the text entered by the user or an accessibility client
+     * @param unit_kind the slider's native unit and supported suffixes
+     * @param custom_parser an optional parser for special input such as note names, tried first
+     * @return the value in slider units, or std::nullopt for invalid input
+     */
     inline std::optional<double> parseValidatedNumber(
         const juce::String& raw_text,
         const UnitKind unit_kind = UnitKind::kUnitless,
@@ -190,6 +230,9 @@ namespace zlaccessibility {
         return std::nullopt;
     }
 
+    /**
+     * name a group of controls without adding a tab stop for the group itself
+     */
     class AccessibleGroup final : public juce::Component {
     public:
         explicit AccessibleGroup(const juce::String& group_title) {
@@ -204,6 +247,66 @@ namespace zlaccessibility {
         }
     };
 
+#if JUCE_WINDOWS
+    /**
+     * expose the checkbox state and action through the UI Automation Toggle pattern
+     * @note omitting JUCE's read-only On/Off value keeps NVDA from announcing "read only"
+     */
+    class AccessibleToggleButton final : public juce::ToggleButton {
+    public:
+        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
+            return std::make_unique<Handler>(*this);
+        }
+
+    private:
+        class Handler final : public juce::AccessibilityHandler {
+        public:
+            explicit Handler(AccessibleToggleButton& owner) :
+                juce::AccessibilityHandler(
+                    owner,
+                    juce::AccessibilityRole::toggleButton,
+                    juce::AccessibilityActions()
+                    .addAction(juce::AccessibilityActionType::press, [&owner]() { owner.triggerClick(); })
+                    .addAction(juce::AccessibilityActionType::toggle, [&owner]() {
+                        if (owner.isEnabled()) {
+                            owner.setToggleState(!owner.getToggleState(), juce::sendNotification);
+                        }
+                    })),
+                owner_(owner) {
+            }
+
+            juce::AccessibleState getCurrentState() const override {
+                const auto state = juce::AccessibilityHandler::getCurrentState().withCheckable();
+                return owner_.getToggleState() ? state.withChecked() : state;
+            }
+
+        private:
+            AccessibleToggleButton& owner_;
+        };
+    };
+#else
+    using AccessibleToggleButton = juce::ToggleButton;
+#endif
+
+    /**
+     * add a keyboard-operable checkbox to a control group
+     * @param button the checkbox to configure
+     * @param title the button text and accessible name
+     * @param parent the group that contains the checkbox
+     */
+    inline void setupToggle(AccessibleToggleButton& button, const juce::String& title, juce::Component& parent) {
+        button.setButtonText(title);
+        button.setTitle(title);
+        button.setToggleable(true);
+        button.setClickingTogglesState(true);
+        button.setWantsKeyboardFocus(true);
+        parent.addAndMakeVisible(button);
+    }
+
+    /**
+     * display focus feedback, temporary messages and the active slider's text editor
+     * above the main panel without adding a focus stop
+     */
     class AccessibleOverlayHost final : public juce::Component,
                                         private juce::Timer {
     public:
@@ -218,6 +321,10 @@ namespace zlaccessibility {
             stopTimer();
         }
 
+        /**
+         * dismiss the status message when the banner changes to a new nonempty label
+         * @param text the focused control and its context, or an empty string to clear the banner
+         */
         void setFocusBannerText(const juce::String& text) {
             if (focus_banner_text_ != text) {
                 focus_banner_text_ = text;
@@ -229,6 +336,11 @@ namespace zlaccessibility {
             }
         }
 
+        /**
+         * temporarily replace the focus banner with a status message
+         * @param message the text to display, or an empty string to clear it
+         * @param duration_ms the time in milliseconds before the message expires
+         */
         void showStatusMessage(const juce::String& message, const int duration_ms = 2500) {
             status_message_ = message;
             if (status_message_.isNotEmpty()) {
@@ -239,6 +351,10 @@ namespace zlaccessibility {
             repaint();
         }
 
+        /**
+         * style and position a text editor owned by the active slider
+         * @param editor the editor to attach until unmountEditor() is called
+         */
         void mountEditor(juce::TextEditor& editor) {
             status_message_.clear();
             stopTimer();
@@ -257,6 +373,10 @@ namespace zlaccessibility {
             repaint();
         }
 
+        /**
+         * detach a text editor before its slider destroys it
+         * @param editor the editor previously passed to mountEditor()
+         */
         void unmountEditor(juce::TextEditor& editor) {
             if (active_editor_ == &editor) {
                 active_editor_ = nullptr;
@@ -326,10 +446,19 @@ namespace zlaccessibility {
         }
     };
 
+    /**
+     * support keyboard adjustments, screen reader actions and exact text entry
+     * through the same slider and parameter attachment
+     */
     class AccessibleSlider final : public juce::Slider,
                                    private juce::TextEditor::Listener,
                                    private juce::ComponentListener {
     public:
+        /**
+         * create a slider with an optional unit for text entry
+         * @param title the accessible name shared by the slider and its text editor
+         * @param unit_kind the unit used to interpret typed values
+         */
         explicit AccessibleSlider(const juce::String& title = "",
                                   const UnitKind unit_kind = UnitKind::kUnitless) :
             unit_kind_(unit_kind),
@@ -346,26 +475,50 @@ namespace zlaccessibility {
             closeTextEditor(false, false);
         }
 
+        /**
+         * change how the slider interprets typed values without changing its display format
+         * @param unit_kind the unit for subsequent text edits
+         */
         void setUnitKind(const UnitKind unit_kind) {
             unit_kind_ = unit_kind;
         }
 
+        /**
+         * choose where to display the text editor
+         * @param host the shared overlay, or nullptr to edit inside the slider
+         */
         void setOverlayHost(AccessibleOverlayHost* host) {
             overlay_host_ = host;
         }
 
+        /**
+         * format values for the screen reader, focus banner and text editor
+         * @param formatter the conversion from slider units to display text
+         */
         void setValueFormatter(std::function<juce::String(double)> formatter) {
             value_formatter_ = std::move(formatter);
         }
 
+        /**
+         * accept additional input formats before trying the standard unit parser
+         * @param parser a function returning a value in slider units or std::nullopt to fall back
+         */
         void setCustomStringParser(std::function<std::optional<double>(const std::string&)> parser) {
             custom_string_parser_ = std::move(parser);
         }
 
+        /**
+         * register a callback for edits that change the snapped value
+         * @param callback the action to run after the slider notifies its listeners
+         */
         void setOnUserEdit(std::function<void()> callback) {
             on_user_edit_ = std::move(callback);
         }
 
+        /**
+         * send a single drag gesture when the snapped value changes
+         * @param value the requested value in slider units
+         */
         void setValueWithGesture(const double value) {
             const auto new_value = getNormalisableRange().snapToLegalValue(value);
             if (!juce::approximatelyEqual(new_value, getValue())) {
@@ -377,6 +530,9 @@ namespace zlaccessibility {
             }
         }
 
+        /**
+         * @return the current position in the slider's normalised range [0, 1]
+         */
         double getNormalisedValue() const {
             const auto& range = getNormalisableRange();
             if (range.end <= range.start) {
@@ -385,6 +541,9 @@ namespace zlaccessibility {
             return std::clamp(range.convertTo0to1(getValue()), 0.0, 1.0);
         }
 
+        /**
+         * @return the base arrow key step as a fraction of the range, with a minimum of 0.01
+         */
         double getNormalisedStep() const {
             const auto& range = getNormalisableRange();
             const auto length = range.end - range.start;
@@ -400,6 +559,11 @@ namespace zlaccessibility {
             return 0.01;
         }
 
+        /**
+         * move to a normalised position using the slider's range mapping
+         * @param target_proportion the requested position, clamped to [0, 1]
+         * @param direction_hint the direction to step if snapping keeps the same value, or zero to stay put
+         */
         void setNormalisedValueWithGesture(const double target_proportion, const double direction_hint = 0.0) {
             const auto& range = getNormalisableRange();
             if (range.end <= range.start) {
@@ -418,6 +582,10 @@ namespace zlaccessibility {
             setValueWithGesture(target_value);
         }
 
+        /**
+         * estimate the step near the current position for non-linear ranges
+         * @return the increment in slider units reported to accessibility clients
+         */
         double getAccessibilityStep() const {
             const auto& range = getNormalisableRange();
             const auto span = range.end - range.start;
@@ -435,6 +603,9 @@ namespace zlaccessibility {
             return std::clamp(std::max(min_step, local_step), min_step, span);
         }
 
+        /**
+         * @return the current value as text, using the slider's default conversion if no formatter is set
+         */
         juce::String getFormattedValue() {
             if (value_formatter_) {
                 return value_formatter_(getValue());
@@ -442,6 +613,11 @@ namespace zlaccessibility {
             return getTextFromValue(getValue());
         }
 
+        /**
+         * apply a text edit only while the slider is visible and enabled
+         * @param text the proposed value with an optional unit suffix
+         * @return true if the input was accepted, even if the value stayed the same
+         */
         bool applyValidatedString(const juce::String& text) {
             if (!isEnabled() || !isShowing()) {
                 return false;
@@ -453,6 +629,9 @@ namespace zlaccessibility {
             return false;
         }
 
+        /**
+         * select the formatted value for editing and transfer keyboard focus to the editor
+         */
         void openTextEditor() {
             if (!isEnabled() || !isShowing() || editor_ != nullptr) {
                 return;
@@ -504,6 +683,11 @@ namespace zlaccessibility {
             }
         }
 
+        /**
+         * handle slider adjustments, reset and text entry while leaving host shortcuts available
+         * @param key the key press delivered to the slider
+         * @return true if the slider handled the key
+         */
         bool keyPressed(const juce::KeyPress& key) override {
             if (!isEnabled()) {
                 return false;
@@ -578,6 +762,9 @@ namespace zlaccessibility {
             }
 
         private:
+            /**
+             * route numeric and text edits from accessibility clients through the slider's gesture handling
+             */
             class ValueInterface final : public juce::AccessibilityValueInterface {
             public:
                 explicit ValueInterface(AccessibleSlider& owner) :
@@ -618,6 +805,9 @@ namespace zlaccessibility {
             AccessibleSlider& owner_;
         };
 
+        /**
+         * commit the edit before moving focus with Tab or Shift+Tab
+         */
         class EditorKeyInterceptor final : public juce::KeyListener {
         public:
             explicit EditorKeyInterceptor(AccessibleSlider& owner) :
@@ -641,6 +831,7 @@ namespace zlaccessibility {
 
         void attachAncestorWatchers() {
             detachAncestorWatchers();
+            // the overlay can stay visible when a slider group is hidden
             for (auto* comp = getParentComponent(); comp != nullptr; comp = comp->getParentComponent()) {
                 comp->addComponentListener(this);
                 watched_ancestors_.emplace_back(comp);
@@ -685,6 +876,7 @@ namespace zlaccessibility {
         }
 
         void handleEditorTabKey(const bool move_to_next) {
+            // announce invalid input after moving focus
             const bool rejected = closeTextEditor(true, false, false, false);
             if (isShowing() && isEnabled()) {
                 moveKeyboardFocusToSibling(move_to_next);
@@ -694,6 +886,14 @@ namespace zlaccessibility {
             }
         }
 
+        /**
+         * detach the editor before applying an edit or moving focus
+         * @param commit try to apply changed text while the slider is visible and enabled
+         * @param restore_focus return focus to the slider if available
+         * @param allow_fallback_focus try another control if the editor had focus and the slider cannot take it
+         * @param report_rejection true to report invalid input here, false to defer reporting to the caller
+         * @return true only if the submitted text was rejected
+         */
         bool closeTextEditor(const bool commit,
                              const bool restore_focus,
                              const bool allow_fallback_focus = false,
@@ -703,6 +903,7 @@ namespace zlaccessibility {
             }
             const bool editor_had_focus = editor_->hasKeyboardFocus(true);
             const auto text = editor_->getText();
+            // avoid rounding the value when the displayed text is unchanged
             const auto unchanged = (text.trim() == initial_editor_text_.trim());
             auto old_editor = std::move(editor_);
             old_editor->removeListener(this);

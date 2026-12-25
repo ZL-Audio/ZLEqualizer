@@ -19,15 +19,6 @@
 
 namespace zlaccessibility {
     namespace {
-        void setupToggle(juce::ToggleButton& button, const juce::String& title, juce::Component& parent) {
-            button.setButtonText(title);
-            button.setTitle(title);
-            button.setToggleable(true);
-            button.setClickingTogglesState(true);
-            button.setWantsKeyboardFocus(true);
-            parent.addAndMakeVisible(button);
-        }
-
         void setupActionButton(juce::TextButton& button, const juce::String& title, juce::Component& parent) {
             button.setButtonText(title);
             button.setTitle(title);
@@ -119,6 +110,7 @@ namespace zlaccessibility {
             if (syncing_) {
                 return;
             }
+            // bypass the band without removing its group
             zlpanel::updateValue(
                 p_ref_.parameters_.getParameter(zlp::PFilterStatus::kID + band_suffix_),
                 active_button_.getToggleState() ? 1.f : 0.5f);
@@ -183,7 +175,7 @@ namespace zlaccessibility {
             syncEnableStates();
         };
 
-        // Nested Dynamic EQ subgroup
+        // dynamic controls
         target_gain_slider_.setValueFormatter(formatSignedDecibels);
         dynamic_group_.addAndMakeVisible(target_gain_slider_);
 
@@ -259,7 +251,7 @@ namespace zlaccessibility {
         dynamic_group_.addAndMakeVisible(dyn_smooth_slider_);
         addChildComponent(dynamic_group_);
 
-        // Band actions
+        // band actions
         setupActionButton(invert_gain_button_, "Invert Band Gain", *this);
         invert_gain_button_.onClick = [this]() {
             auto* para1 = p_ref_.parameters_.getParameter(zlp::PGain::kID + band_suffix_);
@@ -354,6 +346,7 @@ namespace zlaccessibility {
 
     void AccessibleBandGroup::syncSoloToggles() {
         const juce::ScopedValueSetter<bool> guard(syncing_, true);
+        // sidechain indices follow the main band indices
         const auto solo_idx = base_.getSoloWholeIdx();
         const auto is_band_solo = (solo_idx == band_index_);
         if (solo_button_.getToggleState() != is_band_solo) {
@@ -400,6 +393,7 @@ namespace zlaccessibility {
 
         const auto dynamic_on = gain_enabled && dynamic_on_ref_.load(std::memory_order::relaxed) > 0.5f;
         dynamic_button_.setToggleState(dynamic_on, juce::dontSendNotification);
+        // batch visibility changes into one notification
         bool structure_changed = false;
         const auto set_visible = [&](juce::Component& component, const bool visible) {
             if (component.isVisible() != visible) {

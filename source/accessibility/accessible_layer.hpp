@@ -24,18 +24,36 @@
 #include "accessible_widgets.hpp"
 
 namespace zlaccessibility {
+    /**
+     * expose the editor controls to the keyboard and screen readers
+     * while the main panel handles painting and mouse input
+     */
     class AccessibleLayer final : public juce::Component,
                                   private juce::ValueTree::Listener,
                                   private juce::FocusChangeListener {
     public:
+        /**
+         * connect the control groups to the editor and processor
+         * @param p the processor that owns the parameters
+         * @param base the editor state shared with the main panel
+         * @param overlay_host the sibling component for focus feedback and text entry
+         */
         AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host);
 
         ~AccessibleLayer() override;
 
         void resized() override;
 
+        /**
+         * refresh control values, band groups and the focus banner on the message thread
+         */
         void syncFromState();
 
+        /**
+         * enter the layer from the editor or host with Tab or Shift+Tab
+         * @param move_to_first true for the first control, false for the last
+         * @return true if the layer requested keyboard focus for that control
+         */
         bool focusBoundaryControl(bool move_to_first);
 
         std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
@@ -50,51 +68,51 @@ namespace zlaccessibility {
         NoPaintLookAndFeel no_paint_laf_;
         zlgui::attachment::ComponentUpdater updater_;
 
-        // Landmark groups
+        // top-level groups
         AccessibleGroup global_group_{"Global Controls"};
         AccessibleGroup bands_group_{"EQ Bands"};
         AccessibleGroup output_group_{"Output Controls"};
         AccessibleGroup analyzer_group_{"Analyzer and Display Controls"};
 
-        // Global controls
+        // global controls
         juce::ComboBox filter_structure_box_;
-        juce::ToggleButton bypass_button_;
-        juce::ToggleButton ext_side_button_;
+        AccessibleToggleButton bypass_button_;
+        AccessibleToggleButton ext_side_button_;
 
-        // EQ Bands controls + lazy per-active-band groups
+        // band actions and active band groups
         juce::TextButton add_band_button_;
         juce::TextButton paste_band_button_;
         std::array<std::unique_ptr<AccessibleBandGroup>, zlp::kBandNum> band_groups_;
 
-        // Output controls
+        // output controls
         AccessibleSlider output_gain_slider_;
         AccessibleSlider gain_scale_slider_;
-        juce::ToggleButton static_gain_button_;
-        juce::ToggleButton loudness_match_button_;
-        juce::ToggleButton auto_gain_button_;
-        juce::ToggleButton phase_flip_button_;
+        AccessibleToggleButton static_gain_button_;
+        AccessibleToggleButton loudness_match_button_;
+        AccessibleToggleButton auto_gain_button_;
+        AccessibleToggleButton phase_flip_button_;
         juce::ComboBox output_stereo_box_;
         AccessibleSlider lookahead_slider_;
 
-        // Analyzer & display controls
-        juce::ToggleButton fft_pre_button_;
-        juce::ToggleButton fft_post_button_;
-        juce::ToggleButton fft_side_button_;
+        // analyzer and display controls
+        AccessibleToggleButton fft_pre_button_;
+        AccessibleToggleButton fft_post_button_;
+        AccessibleToggleButton fft_side_button_;
         juce::ComboBox fft_speed_box_;
         juce::ComboBox fft_slope_box_;
         juce::ComboBox fft_smooth_type_box_;
         juce::ComboBox fft_smooth_oct_box_;
         juce::ComboBox fft_smooth_erb_box_;
-        juce::ToggleButton fft_freeze_button_;
+        AccessibleToggleButton fft_freeze_button_;
         juce::ComboBox fft_stereo_box_;
-        juce::ToggleButton collision_button_;
+        AccessibleToggleButton collision_button_;
         AccessibleSlider collision_strength_slider_;
-        juce::ToggleButton value_display_button_;
-        juce::ToggleButton meter_display_button_;
-        juce::ToggleButton piano_roll_button_;
+        AccessibleToggleButton value_display_button_;
+        AccessibleToggleButton meter_display_button_;
+        AccessibleToggleButton piano_roll_button_;
         juce::ComboBox eq_max_db_box_;
 
-        // Persistent attachments (declared after widgets for safe destruction order)
+        // destroy attachments before their controls
         zlgui::attachment::ComboBoxAttachment<true> filter_structure_attach_;
         zlgui::attachment::ButtonAttachment<true> bypass_attach_;
         zlgui::attachment::ButtonAttachment<true> ext_side_attach_;
@@ -128,16 +146,40 @@ namespace zlaccessibility {
         double freq_max_{20000.0};
         bool syncing_{false};
 
+        /**
+         * keep groups for enabled and bypassed bands in slot order
+         * and redirect focus if the focused group disappears
+         */
         void syncActiveBandGroups();
 
+        /**
+         * create a peak filter in a free slot using the selected band's channel mode when available
+         */
         void addNewBand();
 
+        /**
+         * remove one band and select a neighboring band by frequency if available
+         * @param band the zero-based slot to free
+         */
         void deleteBand(size_t band);
 
+        /**
+         * split a band into a stereo pair and select the new band
+         * @param band1 the source band index
+         * @param stereo1 the channel assignment for the source band
+         * @param stereo2 the channel assignment for the new band
+         */
         void splitBand(size_t band1, zlp::FilterStereo stereo1, zlp::FilterStereo stereo2);
 
+        /**
+         * write a single band to the clipboard in the graph's XML format
+         * @param band the zero-based slot to copy
+         */
         void copyBand(size_t band);
 
+        /**
+         * fill free slots from the clipboard and select the last band pasted
+         */
         void pasteBand();
 
         void syncSmoothBoxVisibility();

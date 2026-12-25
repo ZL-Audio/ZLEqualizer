@@ -24,8 +24,15 @@
 #include "accessible_widgets.hpp"
 
 namespace zlaccessibility {
+    /**
+     * group one band's filter controls, dynamic EQ controls and actions
+     * under a title that summarizes the current band settings
+     */
     class AccessibleBandGroup final : public juce::Component {
     public:
+        /**
+         * callbacks for band operations and accessibility tree changes handled by the layer
+         */
         struct Actions {
             std::function<void(size_t)> on_delete_band;
             std::function<void(size_t, zlp::FilterStereo, zlp::FilterStereo)> on_split_band;
@@ -33,6 +40,15 @@ namespace zlaccessibility {
             std::function<void()> on_structure_changed;
         };
 
+        /**
+         * bind the controls to a fixed band slot
+         * @param p the processor that owns the band parameters
+         * @param base the shared selection and solo state
+         * @param band_index the zero-based slot used in parameter IDs
+         * @param freq_max the upper frequency limit in Hz
+         * @param overlay_host the shared text editor host, or nullptr for inline editing
+         * @param actions the callbacks supplied by the owning layer
+         */
         AccessibleBandGroup(PluginProcessor& p,
                             zlgui::UIState& base,
                             size_t band_index,
@@ -50,16 +66,35 @@ namespace zlaccessibility {
             return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
         }
 
+        /**
+         * refresh the controls and notify screen readers when the group title changes
+         */
         void syncFromState();
 
+        /**
+         * rebuild the main and sidechain frequency attachments after a sample rate change
+         * @param freq_max the new upper frequency limit in Hz
+         */
         void updateFreqMax(double freq_max);
 
+        /**
+         * reflect the shared solo selection without triggering either toggle's click handler
+         */
         void syncSoloToggles();
 
+        /**
+         * @return the zero-based band slot, independent of the visible group order
+         */
         [[nodiscard]] size_t getBandIndex() const noexcept { return band_index_; }
 
+        /**
+         * @return the group title built from the current parameters, routing and solo state
+         */
         [[nodiscard]] juce::String buildBandSummary() const;
 
+        /**
+         * @return the filter type control used to focus a newly added or selected band
+         */
         juce::Component& getPrimaryFocusControl() { return type_box_; }
 
     private:
@@ -71,28 +106,28 @@ namespace zlaccessibility {
 
         zlgui::attachment::ComponentUpdater updater_;
 
-        // Basic band controls
-        juce::ToggleButton active_button_;
-        juce::ToggleButton solo_button_;
+        // band controls
+        AccessibleToggleButton active_button_;
+        AccessibleToggleButton solo_button_;
         juce::ComboBox type_box_;
         juce::ComboBox slope_box_;
         juce::ComboBox stereo_box_;
         AccessibleSlider freq_slider_;
         AccessibleSlider gain_slider_;
-        juce::ToggleButton pass_scale_on_button_;
+        AccessibleToggleButton pass_scale_on_button_;
         AccessibleSlider pass_scale_slider_;
         AccessibleSlider q_slider_;
-        juce::ToggleButton dynamic_button_;
+        AccessibleToggleButton dynamic_button_;
 
-        // Dynamic EQ subgroup (visible only when dynamic_on is true)
+        // dynamic controls
         AccessibleGroup dynamic_group_{"Dynamic EQ Controls"};
         AccessibleSlider target_gain_slider_;
-        juce::ToggleButton dyn_bypass_button_;
+        AccessibleToggleButton dyn_bypass_button_;
         juce::ComboBox reference_box_;
         juce::ComboBox mode_box_;
         juce::ComboBox side_stereo_box_;
-        juce::ToggleButton side_link_button_;
-        juce::ToggleButton side_solo_button_;
+        AccessibleToggleButton side_link_button_;
+        AccessibleToggleButton side_solo_button_;
         AccessibleSlider threshold_slider_;
         AccessibleSlider relative_threshold_slider_;
         AccessibleSlider offset_slider_;
@@ -108,14 +143,14 @@ namespace zlaccessibility {
         AccessibleSlider rms_mix_slider_;
         AccessibleSlider dyn_smooth_slider_;
 
-        // Band action buttons
+        // band actions
         juce::TextButton invert_gain_button_;
         juce::TextButton split_lr_button_;
         juce::TextButton split_ms_button_;
         juce::TextButton copy_button_;
         juce::TextButton delete_button_;
 
-        // Permanent attachments (destroyed before widgets)
+        // destroy attachments before their controls
         zlgui::attachment::ComboBoxAttachment<true> type_attach_;
         zlgui::attachment::ComboBoxAttachment<true> slope_attach_;
         zlgui::attachment::ComboBoxAttachment<true> stereo_attach_;
@@ -160,6 +195,9 @@ namespace zlaccessibility {
         bool syncing_{false};
         juce::String last_summary_;
 
+        /**
+         * adjust control availability for the filter type, channel layout and threshold mode
+         */
         void syncEnableStates();
 
         void unlinkSidechain();

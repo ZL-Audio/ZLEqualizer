@@ -20,15 +20,6 @@
 
 namespace zlaccessibility {
     namespace {
-        void setupToggle(juce::ToggleButton& button, const juce::String& title, juce::Component& parent) {
-            button.setButtonText(title);
-            button.setTitle(title);
-            button.setToggleable(true);
-            button.setClickingTogglesState(true);
-            button.setWantsKeyboardFocus(true);
-            parent.addAndMakeVisible(button);
-        }
-
         void setupActionButton(juce::TextButton& button, const juce::String& title, juce::Component& parent) {
             button.setButtonText(title);
             button.setTitle(title);
@@ -61,7 +52,7 @@ namespace zlaccessibility {
 
 #if JUCE_WINDOWS
         bool hasEditorFocus(const AccessibleLayer& layer) {
-            // The text overlay is a sibling of the layer in the same editor.
+            // include the sibling text overlay in the focus check
             const auto* editor = layer.getParentComponent();
             return layer.isShowing() && editor != nullptr && editor->hasKeyboardFocus(true);
         }
@@ -70,7 +61,7 @@ namespace zlaccessibility {
 
     void announce(juce::Component& source, const juce::String& message,
                   const juce::AccessibilityHandler::AnnouncementPriority priority) {
-        // A band or its text editor can disappear before the notification is delivered.
+        // use the layer in case the source disappears before delivery
         auto* layer = dynamic_cast<AccessibleLayer*>(&source);
         if (layer == nullptr) {
             layer = source.findParentComponentOfClass<AccessibleLayer>();
@@ -85,7 +76,7 @@ namespace zlaccessibility {
             }
         };
 #if JUCE_WINDOWS
-        // Let UIA process focus changes first, then recheck that the editor is still active.
+        // recheck editor focus after pending focus events
         if (hasEditorFocus(*layer)) {
             juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AccessibleLayer>(layer), deliver]() {
                 if (safe != nullptr && hasEditorFocus(*safe)) {
@@ -139,7 +130,7 @@ namespace zlaccessibility {
         setFocusContainerType(FocusContainerType::focusContainer);
         setTitle("ZL Equalizer");
 
-        // Global Controls
+        // global controls
         setupComboBox(filter_structure_box_, "Filter Structure", zlp::PFilterStructure::kChoices, global_group_);
         setupToggle(bypass_button_, "Plugin Bypass", global_group_);
         setupToggle(ext_side_button_, "External Sidechain", global_group_);
@@ -154,7 +145,7 @@ namespace zlaccessibility {
         };
         addAndMakeVisible(global_group_);
 
-        // EQ Bands group (Add Band + Paste Band + lazy active AccessibleBandGroups)
+        // place add and paste before the band groups
         setupActionButton(add_band_button_, "Add Band", bands_group_);
         add_band_button_.setExplicitFocusOrder(1);
         add_band_button_.onClick = [this]() { addNewBand(); };
@@ -164,7 +155,7 @@ namespace zlaccessibility {
         paste_band_button_.onClick = [this]() { pasteBand(); };
         addAndMakeVisible(bands_group_);
 
-        // Output Controls
+        // output controls
         output_gain_slider_.setOverlayHost(&overlay_host_);
         output_gain_slider_.setValueFormatter(formatSignedDecibels);
         output_group_.addAndMakeVisible(output_gain_slider_);
@@ -202,7 +193,7 @@ namespace zlaccessibility {
         output_group_.addAndMakeVisible(lookahead_slider_);
         addAndMakeVisible(output_group_);
 
-        // Analyzer & Display Controls
+        // analyzer and display controls
         setupToggle(fft_pre_button_, "Pre-EQ Spectrum", analyzer_group_);
         setupToggle(fft_post_button_, "Post-EQ Spectrum", analyzer_group_);
         setupToggle(fft_side_button_, "Sidechain Spectrum", analyzer_group_);
@@ -303,6 +294,7 @@ namespace zlaccessibility {
 
         for (size_t band = 0; band < zlp::kBandNum; ++band) {
             const auto status = zlpanel::getValue(p_ref_.parameters_, zlp::PFilterStatus::kID + std::to_string(band));
+            // keep bypassed bands accessible
             const bool is_active = (status >= 0.5f);
 
             if (is_active && band_groups_[band] == nullptr) {
@@ -368,6 +360,7 @@ namespace zlaccessibility {
         const auto slider_max = static_cast<float>(zlpanel::freq_helper::getSliderMax(p_ref_.getAtomicSampleRate()));
         constexpr std::array<float, 8> kCandidateFreqs{1000.f, 250.f, 4000.f, 100.f, 8000.f, 500.f, 2000.f, 60.f};
         float chosen_freq = 1000.f;
+        // prefer a quarter octave of separation
         for (const auto candidate : kCandidateFreqs) {
             if (candidate > slider_max) {
                 continue;
@@ -428,7 +421,7 @@ namespace zlaccessibility {
         if (band >= zlp::kBandNum) {
             return;
         }
-        // Single-band deletion: never remove unrelated lasso-selected bands on the visual graph.
+        // preserve other bands in the lasso selection
         zlpanel::band_helper::turnOffBand(p_ref_, band);
         base_.getSelectedBandSet().deselect(band);
         if (base_.getSoloWholeIdx() == band || base_.getSoloWholeIdx() == zlp::kBandNum + band) {
@@ -445,7 +438,7 @@ namespace zlaccessibility {
             base_.setSelectedBand(zlp::kBandNum);
         }
 
-        // Defer destroying band_groups_[band] until after the Delete button's click callback returns.
+        // keep the delete button alive until its callback returns
         juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AccessibleLayer>(this), band]() {
             if (safe != nullptr) {
                 safe->syncFromState();
