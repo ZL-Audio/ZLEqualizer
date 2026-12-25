@@ -78,6 +78,28 @@ namespace zlp {
         cancelPendingUpdate();
     }
 
+    void Controller::setEditorON(const bool editor_on) {
+        // keep the first enable under prepare_mutex_ so a concurrent prepare() sees the request
+        std::unique_lock lock{prepare_mutex_, std::defer_lock};
+        if (editor_on && !analyzer_initialized_.load(std::memory_order::acquire)) {
+            lock.lock();
+            if (isPrepared() && !analyzer_initialized_.load(std::memory_order::relaxed)) {
+                prepareAnalyzerLocked();
+            }
+        }
+        editor_on_.store(editor_on, std::memory_order::release);
+        to_update_ui_.signal();
+        to_update_.signal();
+    }
+
+    void Controller::prepareAnalyzerLocked() {
+        analyzer_sender_.prepare(prepared_sample_rate_, prepared_max_num_samples_, {2, 2, 2}, 0.1);
+        for (size_t stream = 0; stream < kAnalyzerStreamNum; ++stream) {
+            analyzer_sender_.setON(stream, true);
+        }
+        analyzer_initialized_.store(true, std::memory_order::release);
+    }
+
     double Controller::getRequestedDelaySeconds() const {
         const auto seconds = delay_second_.load(std::memory_order::relaxed);
         return seconds > 1e-6 ? seconds : 0.0;
@@ -157,7 +179,7 @@ namespace zlp {
 
     void Controller::preparePendingFIRForStoppedRestore() {
         {
-            std::scoped_lock lock{fir_mutex_};
+            std::scoped_lock lock{prepare_mutex_};
             if (!isPrepared()) {
                 return;
             }
@@ -172,7 +194,7 @@ namespace zlp {
         c_res_designers_ = nullptr;
         if (!std::isfinite(sample_rate) || sample_rate <= 0.0) {
             {
-                std::scoped_lock lock{fir_mutex_};
+                std::scoped_lock lock{prepare_mutex_};
                 prepared_.store(false, std::memory_order::seq_cst);
                 cancelPendingUpdate();
                 updateLatency(nullptr, 0);
@@ -221,11 +243,6 @@ namespace zlp {
             state.histogram.setDecay(decay);
         }
 
-        analyzer_sender_.prepare(sample_rate, max_num_samples, {2, 2, 2}, 0.1);
-        analyzer_sender_.setON(0, true);
-        analyzer_sender_.setON(1, true);
-        analyzer_sender_.setON(2, true);
-
         solo_filter_.prepare(sample_rate, 2, max_num_samples);
         solo_gain_.prepare(sample_rate, max_num_samples, 0.5);
         updateSoloFilter<true>(c_solo_.side ? side_filter_paras_[c_solo_.idx] : filter_paras_[c_solo_.idx]);
@@ -241,7 +258,7 @@ namespace zlp {
         to_update_output_.signal();
 
         {
-            std::scoped_lock lock{fir_mutex_};
+            std::scoped_lock lock{prepare_mutex_};
             const bool sample_rate_changed = (prepared_sample_rate_ <= 0.0)
                 || std::not_equal_to<double>{}(prepared_sample_rate_, sample_rate);
             if (sample_rate_changed) {
@@ -260,6 +277,11 @@ namespace zlp {
                         owned->fir.reset();
                     }
                 }
+            }
+            prepared_max_num_samples_ = max_num_samples;
+            if (analyzer_initialized_.load(std::memory_order::relaxed)
+                || editor_on_.load(std::memory_order::acquire)) {
+                prepareAnalyzerLocked();
             }
             // enable async updates before reading the request to avoid missing a concurrent change
             prepared_.store(true, std::memory_order::seq_cst);
@@ -314,7 +336,7 @@ namespace zlp {
     }
 
     void Controller::prepareUIStatus() {
-        c_editor_on_ = editor_on_.load(std::memory_order::relaxed);
+        c_editor_on_ = editor_on_.load(std::memory_order::acquire);
         c_match_bypass_on_ = match_bypass_on_.load(std::memory_order::relaxed);
     }
 
@@ -916,7 +938,7 @@ namespace zlp {
 
     void Controller::handleAsyncUpdate() {
         {
-            std::scoped_lock lock{fir_mutex_};
+            std::scoped_lock lock{prepare_mutex_};
             prepareRequestedFIRLocked();
         }
         publishLatency();

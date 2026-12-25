@@ -253,11 +253,7 @@ namespace zlp {
             return side_emptys_;
         }
 
-        void setEditorON(const bool editor_on) {
-            editor_on_.store(editor_on, std::memory_order::relaxed);
-            to_update_ui_.signal();
-            to_update_.signal();
-        }
+        void setEditorON(bool editor_on);
 
         void setMatchBypassON(const bool is_on) {
             match_bypass_on_.store(is_on, std::memory_order::relaxed);
@@ -528,17 +524,20 @@ namespace zlp {
 
         FIREngine* prepareRequestedFIRLocked();
 
+        void prepareAnalyzerLocked();
+
         void prepareLatencyLocked();
 
         bool updateLatency(const FIREngine* engine, int delay_samples);
 
         void publishLatency();
 
-        // lazy FIR preparation (never locked in process())
+        // lazy FIR and analyzer preparation
         double sample_rate_{48000.0};
         std::atomic<bool> prepared_{false};
-        std::mutex fir_mutex_{};
+        std::mutex prepare_mutex_{};
         double prepared_sample_rate_{0.0};
+        size_t prepared_max_num_samples_{0};
         enum class LatencyPublishState { kIdle, kPublishing, kPending };
         std::atomic<LatencyPublishState> latency_publish_state_{LatencyPublishState::kIdle};
         // total FIR and lookahead latency in samples
@@ -609,7 +608,9 @@ namespace zlp {
         bool c_match_bypass_on_{false};
         zlchore::thread::Notifier to_update_ui_{false};
 
-        zldsp::analyzer::AnalyzerSenderBase<double, 3> analyzer_sender_{};
+        static constexpr size_t kAnalyzerStreamNum = 3;
+        zldsp::analyzer::AnalyzerSenderBase<double, kAnalyzerStreamNum> analyzer_sender_{};
+        std::atomic<bool> analyzer_initialized_{false};
         // solo related
         struct SoloState {
             bool on{false}, side{false};
