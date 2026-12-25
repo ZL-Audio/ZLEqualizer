@@ -78,6 +78,10 @@ namespace zlpanel {
             return match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch;
         }
 
+        [[nodiscard]] bool isTargetUpdating() const {
+            return match_fft_panel_.isTargetUpdating();
+        }
+
         [[nodiscard]] bool isDiffReady() const {
             return match_fft_panel_.isDiffReady();
         }

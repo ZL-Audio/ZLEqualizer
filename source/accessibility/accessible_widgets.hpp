@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -19,11 +20,13 @@ namespace zlaccessibility {
      * @param source the layer or one of its descendants
      * @param message the text for the screen reader
      * @param priority the requested announcement priority
+     * @param is_current optional check for status messages that can expire before delivery
      * @note on Windows the editor must have focus when queuing and delivering the message
      */
     void announce(juce::Component& source, const juce::String& message,
                   juce::AccessibilityHandler::AnnouncementPriority priority =
-                      juce::AccessibilityHandler::AnnouncementPriority::medium);
+                      juce::AccessibilityHandler::AnnouncementPriority::medium,
+                  std::function<bool()> is_current = {});
 
     /**
      * name a group of controls without adding a tab stop for the group itself

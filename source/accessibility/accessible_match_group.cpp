@@ -81,7 +81,9 @@ namespace zlaccessibility {
 
         setupActionButton(fit_button_, "Fit, replaces all EQ bands", *this);
         fit_button_.onClick = [this]() {
-            if (panel_.startFit()) {
+            if (panel_.isTargetUpdating()) {
+                announce(*this, "Updating target");
+            } else if (panel_.startFit()) {
                 syncFromState();
             } else {
                 announce(*this, getStatus());
@@ -139,8 +141,13 @@ namespace zlaccessibility {
     }
 
     void AccessibleMatchGroup::syncFromState(const SyncReason reason, const bool toggle_focused) {
-        // preserve pending keyboard selections until the combo box delivers onChange
         const auto target_id = targetID(panel_.getTargetMode());
+        // keep open and preset feedback pending until the analyzer catches up
+        if (reason != SyncReason::kRefresh || target_id != last_target_id_) {
+            pending_status_reason_ = reason;
+        }
+
+        // preserve pending keyboard selections until the combo box delivers onChange
         if (target_id != last_target_id_) {
             last_target_id_ = target_id;
             target_box_.setItemEnabled(targetID(Target::kPreset), target_id == targetID(Target::kPreset));
@@ -156,6 +163,11 @@ namespace zlaccessibility {
         tilt_slider_.setValue(panel_.getTiltSlider().getValue(), juce::dontSendNotification);
         syncBandCount();
 
+        if (panel_.isTargetUpdating()) {
+            setTitle("EQ Match");
+            return;
+        }
+        const auto status_reason = std::exchange(pending_status_reason_, SyncReason::kRefresh);
         const auto status = getStatus();
         const auto title = "EQ Match, " + status;
         const auto changed = getTitle() != title;
@@ -165,9 +177,15 @@ namespace zlaccessibility {
                 handler->notifyAccessibilityEvent(juce::AccessibilityEvent::titleChanged);
             }
         }
-        if (reason != SyncReason::kPreset && (changed || reason == SyncReason::kOpen)
+        if (status_reason != SyncReason::kPreset && (changed || status_reason == SyncReason::kOpen)
             && (toggle_focused || hasKeyboardFocus(true))) {
-            announce(*this, status);
+            // the analyzer can finish another target before the next accessibility refresh
+            const juce::Component::SafePointer<AccessibleMatchGroup> group(this);
+            const auto is_current = [group, title, status]() {
+                return group != nullptr && group->isShowing() && group->getTitle() == title
+                    && !group->panel_.isTargetUpdating() && group->getStatus() == status;
+            };
+            announce(*this, status, juce::AccessibilityHandler::AnnouncementPriority::medium, is_current);
         }
     }
 

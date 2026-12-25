@@ -46,7 +46,7 @@ namespace zlaccessibility {
     }
 
     void announce(juce::Component& source, const juce::String& message,
-                  const juce::AccessibilityHandler::AnnouncementPriority priority) {
+                  const juce::AccessibilityHandler::AnnouncementPriority priority, std::function<bool()> is_current) {
         // use the layer in case the source disappears before delivery
         auto* layer = dynamic_cast<AccessibleLayer*>(&source);
         if (layer == nullptr) {
@@ -56,7 +56,10 @@ namespace zlaccessibility {
             return;
         }
 
-        const auto deliver = [message, priority](AccessibleLayer& target) {
+        const auto deliver = [message, priority, check = std::move(is_current)](AccessibleLayer& target) {
+            if (check && !check()) {
+                return;
+            }
             if (auto* handler = target.getAccessibilityHandler()) {
                 handler->announce(message, priority);
             }

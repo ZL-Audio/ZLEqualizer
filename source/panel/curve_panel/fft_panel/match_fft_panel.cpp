@@ -116,15 +116,9 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::loadFromPreset(const std::vector<float>& freqs, const std::vector<float>& dbs) {
-        {
-            std::lock_guard lock{load_freq_mutex_};
-            preset_freqs_ = freqs;
-        }
-        {
-            std::lock_guard lock{load_db_mutex_};
-            preset_dbs_ = dbs;
-        }
-        to_update_preset_.signal();
+        std::lock_guard lock{load_preset_mutex_};
+        preset_freqs_ = freqs;
+        preset_dbs_ = dbs;
     }
 
     void MatchFFTPanel::saveToPreset(std::vector<float>& freqs, std::vector<float>& dbs) {
@@ -141,8 +135,10 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::setSideMode(const SideMode mode) {
-        side_mode_.store(mode, std::memory_order::release);
-        to_update_target_curve_.signal();
+        const auto previous = side_mode_.exchange(mode, std::memory_order::relaxed);
+        if (previous != mode || mode == SideMode::kPreset) {
+            target_revision_.fetch_add(1, std::memory_order::release);
+        }
     }
 
     void MatchFFTPanel::setDiffDrawOn(const bool is_on) {
@@ -179,8 +175,13 @@ namespace zlpanel {
         return current_fit_id_.load(std::memory_order::acquire) != 0 ? MatchPhase::kMatch : MatchPhase::kAnalyze;
     }
 
+    bool MatchFFTPanel::isTargetUpdating() const {
+        return diff_revision_.load(std::memory_order::acquire) != target_revision_.load(std::memory_order::acquire);
+    }
+
     bool MatchFFTPanel::isDiffReady() const {
-        return diff_ready_.load(std::memory_order::relaxed);
+        return !isTargetUpdating() && pending_resets_.load(std::memory_order::acquire) == 0
+            && diff_ready_.load(std::memory_order::relaxed);
     }
 
     void MatchFFTPanel::setMatchLimit(const float match_limit) {
@@ -250,14 +251,8 @@ namespace zlpanel {
             }
             to_update_xs_para_.signal();
             to_update_ys_para_.signal();
-            to_update_target_curve_.signal();
+            update_target_curve_ = true;
             to_update_diff_slope_.signal();
-            {
-                std::lock_guard lock{load_freq_mutex_};
-                if (!preset_freqs_.empty()) {
-                    to_update_preset_.signal();
-                }
-            }
         }
         // receiver pull data
         const bool discard_fifo = pending_fifo_discard_;
@@ -373,8 +368,12 @@ namespace zlpanel {
         }
         // process main FFT & path
         processMainFFT(total_consumed);
-        // process side FFT & path
+        // capture the revision before reading the mode so a later change stays pending
+        const auto revision = target_revision_.load(std::memory_order::acquire);
         const auto mode = side_mode_.load(std::memory_order::relaxed);
+        if (revision != diff_revision_.load(std::memory_order::relaxed)) {
+            update_target_curve_ = true;
+        }
         switch (mode) {
         case SideMode::kSide: {
             processSideFFT(total_consumed);
@@ -397,7 +396,9 @@ namespace zlpanel {
             break;
         }
         }
+        update_target_curve_ = false;
         processDiff(mode);
+        diff_revision_.store(revision, std::memory_order::release);
         if (thread.threadShouldExit()) {
             return;
         }
@@ -466,14 +467,11 @@ namespace zlpanel {
 
     void MatchFFTPanel::processTargetPreset() {
         constexpr size_t i = 1;
-        if (to_update_preset_.check()) {
+        if (update_target_curve_) {
             std::vector<float> preset_freqs, preset_dbs;
             {
-                std::lock_guard lock{load_freq_mutex_};
+                std::lock_guard lock{load_preset_mutex_};
                 preset_freqs = preset_freqs_;
-            }
-            {
-                std::lock_guard lock{load_db_mutex_};
                 preset_dbs = preset_dbs_;
             }
             if (!preset_freqs.empty() && preset_freqs.size() == preset_dbs.size()) {
@@ -490,7 +488,7 @@ namespace zlpanel {
 
     void MatchFFTPanel::processTargetFlat() {
         constexpr size_t i = 1;
-        if (to_update_target_curve_.check()) {
+        if (update_target_curve_) {
             std::lock_guard lock{save_db_mutex_};
             std::ranges::fill(dbs_[i], -30.f);
         }
@@ -500,7 +498,7 @@ namespace zlpanel {
 
     void MatchFFTPanel::processTargetBalance() {
         constexpr size_t i = 1;
-        if (to_update_target_curve_.check()) {
+        if (update_target_curve_) {
             std::vector<float> ws(kNumPoints);
             const auto freq_scale = static_cast<float>(2.0 * std::numbers::pi / c_sample_rate_);
             for (size_t j = 0; j < kNumPoints; ++j) {
@@ -536,7 +534,7 @@ namespace zlpanel {
 
     void MatchFFTPanel::processTargetNatural() {
         constexpr size_t i = 1;
-        if (to_update_target_curve_.check()) {
+        if (update_target_curve_) {
             std::vector<float> ws(kNumPoints);
             const auto freq_scale = static_cast<float>(2.0 * std::numbers::pi / c_sample_rate_);
             for (size_t j = 0; j < kNumPoints; ++j) {
@@ -625,7 +623,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::mouseDown(const juce::MouseEvent& event) {
-        if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
+        if (c_diff_draw_off_ || !isDiffReady()) {
             return;
         }
         // update drawing x scaling (to index)
@@ -659,7 +657,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::mouseDrag(const juce::MouseEvent& event) {
-        if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
+        if (c_diff_draw_off_ || !isDiffReady()) {
             return;
         }
         const int raw_c_idx = static_cast<int>(std::round(event.position.x * drawing_p_scale_));
@@ -699,7 +697,7 @@ namespace zlpanel {
     }
 
     void MatchFFTPanel::mouseDoubleClick(const juce::MouseEvent&) {
-        if (c_diff_draw_off_ || !diff_ready_.load(std::memory_order::relaxed)) {
+        if (c_diff_draw_off_ || !isDiffReady()) {
             return;
         }
         for (auto& db : drawing_dbs_) {

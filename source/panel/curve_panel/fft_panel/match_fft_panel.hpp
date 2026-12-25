@@ -53,6 +53,10 @@ namespace zlpanel {
 
         void saveToPreset(std::vector<float>& freqs, std::vector<float>& dbs);
 
+        /**
+         * request a new target curve, including when switching between presets
+         * @param mode the selected target
+         */
         void setSideMode(SideMode mode);
 
         void setDiffDrawOn(bool is_on);
@@ -67,7 +71,15 @@ namespace zlpanel {
 
         MatchPhase getMatchPhase() const;
 
-        bool isDiffReady() const;
+        /**
+         * @return true until the analyzer has processed the latest target selection
+         */
+        [[nodiscard]] bool isTargetUpdating() const;
+
+        /**
+         * @return true when the current target has a difference curve with enough signal
+         */
+        [[nodiscard]] bool isDiffReady() const;
 
         void setMatchLimit(float match_limit);
 
@@ -81,6 +93,7 @@ namespace zlpanel {
         MatchLegendPanel legend_panel_;
 
         std::atomic<SideMode> side_mode_{SideMode::kBalance};
+        std::atomic<uint64_t> target_revision_{0};
 
         std::atomic<float>& fft_top_db_idx_ref_;
         float c_fft_top_db_{0.f};
@@ -115,7 +128,7 @@ namespace zlpanel {
         zlchore::thread::Notifier to_update_xs_para_{true};
         zlchore::thread::Notifier to_update_ys_para_{true};
         zlchore::thread::Notifier to_update_curve_para_{true};
-        zlchore::thread::Notifier to_update_target_curve_{true};
+        bool update_target_curve_{true};
 
         zldsp::analyzer::FFTAnalyzerProcessor processor_;
         std::array<zldsp::analyzer::FFTAnalyzerReceiver, 2> receivers_{
@@ -130,9 +143,7 @@ namespace zlpanel {
         std::mutex save_freq_mutex_;
         std::mutex save_db_mutex_;
 
-        zlchore::thread::Notifier to_update_preset_{};
-        std::mutex load_freq_mutex_;
-        std::mutex load_db_mutex_;
+        std::mutex load_preset_mutex_;
         std::vector<float> preset_freqs_;
         std::vector<float> preset_dbs_;
 
@@ -163,6 +174,7 @@ namespace zlpanel {
 
         uint64_t main_signal_samples_{0};
         std::atomic<bool> diff_ready_{false};
+        std::atomic<uint64_t> diff_revision_{0};
 
         std::atomic<uint32_t> pending_resets_{0};
         bool pending_fifo_discard_{false};

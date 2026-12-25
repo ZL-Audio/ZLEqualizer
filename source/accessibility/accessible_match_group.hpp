@@ -58,6 +58,7 @@ namespace zlaccessibility {
 
         int last_target_id_{0};
         int last_limit_index_{-1};
+        SyncReason pending_status_reason_{SyncReason::kRefresh};
 
         /**
          * @param button the control that opened the preset chooser
