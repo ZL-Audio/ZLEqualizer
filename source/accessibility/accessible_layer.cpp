@@ -59,10 +59,43 @@ namespace zlaccessibility {
             }
         }
 
-        void announce(const juce::String& message) {
-            juce::AccessibilityHandler::postAnnouncement(
-                message, juce::AccessibilityHandler::AnnouncementPriority::medium);
+#if JUCE_WINDOWS
+        bool hasEditorFocus(const AccessibleLayer& layer) {
+            // The text overlay is a sibling of the layer in the same editor.
+            const auto* editor = layer.getParentComponent();
+            return layer.isShowing() && editor != nullptr && editor->hasKeyboardFocus(true);
         }
+#endif
+    }
+
+    void announce(juce::Component& source, const juce::String& message,
+                  const juce::AccessibilityHandler::AnnouncementPriority priority) {
+        // A band or its text editor can disappear before the notification is delivered.
+        auto* layer = dynamic_cast<AccessibleLayer*>(&source);
+        if (layer == nullptr) {
+            layer = source.findParentComponentOfClass<AccessibleLayer>();
+        }
+        if (layer == nullptr) {
+            return;
+        }
+
+        const auto deliver = [message, priority](AccessibleLayer& target) {
+            if (auto* handler = target.getAccessibilityHandler()) {
+                handler->announce(message, priority);
+            }
+        };
+#if JUCE_WINDOWS
+        // Let UIA process focus changes first, then recheck that the editor is still active.
+        if (hasEditorFocus(*layer)) {
+            juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AccessibleLayer>(layer), deliver]() {
+                if (safe != nullptr && hasEditorFocus(*safe)) {
+                    deliver(*safe);
+                }
+            });
+        }
+#else
+        deliver(*layer);
+#endif
     }
 
     AccessibleLayer::AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host)
@@ -334,7 +367,7 @@ namespace zlaccessibility {
     void AccessibleLayer::addNewBand() {
         const auto band = zlpanel::band_helper::findOffBand(p_ref_);
         if (band == zlp::kBandNum) {
-            announce("Maximum number of bands reached");
+            announce(*this, "Maximum number of bands reached");
             return;
         }
 
@@ -395,10 +428,10 @@ namespace zlaccessibility {
         base_.setSelectedBand(band);
         syncActiveBandGroups();
         if (band_groups_[band] != nullptr) {
-            announce("Added " + band_groups_[band]->buildBandSummary());
             if (isShowing()) {
                 band_groups_[band]->getPrimaryFocusControl().grabKeyboardFocus();
             }
+            announce(*this, "Added " + band_groups_[band]->buildBandSummary());
         }
     }
 
@@ -422,12 +455,12 @@ namespace zlaccessibility {
         } else {
             base_.setSelectedBand(zlp::kBandNum);
         }
-        announce("Deleted Band " + juce::String(band));
 
         // Defer destroying band_groups_[band] until after the Delete button's click callback returns.
-        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AccessibleLayer>(this)]() {
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AccessibleLayer>(this), band]() {
             if (safe != nullptr) {
                 safe->syncFromState();
+                announce(*safe, "Deleted Band " + juce::String(band));
             }
         });
     }
@@ -440,15 +473,15 @@ namespace zlaccessibility {
         }
         const auto band2 = zlpanel::band_helper::splitBand(p_ref_, band1, stereo1, stereo2);
         if (band2 == zlp::kBandNum) {
-            announce("No free band slot available to split");
+            announce(*this, "No free band slot available to split");
             return;
         }
         base_.setSelectedBand(band2);
         syncActiveBandGroups();
-        announce("Split Band " + juce::String(band1) + " into Band " + juce::String(band2));
+        announce(*this, "Split Band " + juce::String(band1) + " into Band " + juce::String(band2));
     }
 
-    void AccessibleLayer::copyBand(const size_t band) const {
+    void AccessibleLayer::copyBand(const size_t band) {
         if (band >= zlp::kBandNum) {
             return;
         }
@@ -457,13 +490,13 @@ namespace zlaccessibility {
         tree.addChild(filter, 0, nullptr);
         zlpanel::band_helper::writeBandToValueTree(p_ref_, band, filter);
         juce::SystemClipboard::copyTextToClipboard(tree.toXmlString());
-        announce("Copied Band " + juce::String(band));
+        announce(*this, "Copied Band " + juce::String(band));
     }
 
     void AccessibleLayer::pasteBand() {
         const auto tree = juce::ValueTree::fromXml(juce::SystemClipboard::getTextFromClipboard());
         if (!tree.hasType("filter_info")) {
-            announce("Clipboard does not contain a copied band");
+            announce(*this, "Clipboard does not contain a copied band");
             return;
         }
         size_t pasted_count = 0;
@@ -484,11 +517,11 @@ namespace zlaccessibility {
         if (pasted_count > 0 && last_pasted < zlp::kBandNum) {
             base_.setSelectedBand(last_pasted);
             syncActiveBandGroups();
-            announce(pasted_count == 1
-                         ? ("Pasted Band " + juce::String(last_pasted))
-                         : ("Pasted " + juce::String(pasted_count) + " bands"));
+            announce(*this, pasted_count == 1
+                                ? ("Pasted Band " + juce::String(last_pasted))
+                                : ("Pasted " + juce::String(pasted_count) + " bands"));
         } else {
-            announce("No free band slot available to paste");
+            announce(*this, "No free band slot available to paste");
         }
     }
 

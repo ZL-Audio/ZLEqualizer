@@ -137,7 +137,7 @@ namespace zlaccessibility {
 
         void splitBand(size_t band1, zlp::FilterStereo stereo1, zlp::FilterStereo stereo2);
 
-        void copyBand(size_t band) const;
+        void copyBand(size_t band);
 
         void pasteBand();
 

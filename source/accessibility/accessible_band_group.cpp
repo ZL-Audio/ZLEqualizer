@@ -266,9 +266,7 @@ namespace zlaccessibility {
             zlpanel::updateValue(para1, 1.f - para1->getValue());
             auto* para2 = p_ref_.parameters_.getParameter(zlp::PTargetGain::kID + band_suffix_);
             zlpanel::updateValue(para2, 1.f - para2->getValue());
-            juce::AccessibilityHandler::postAnnouncement(
-                "Inverted Band " + juce::String(band_index_) + " gain",
-                juce::AccessibilityHandler::AnnouncementPriority::medium);
+            announce(*this, "Inverted Band " + juce::String(band_index_) + " gain");
         };
 
         setupActionButton(split_lr_button_, "Split Band L/R", *this);

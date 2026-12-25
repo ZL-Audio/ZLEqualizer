@@ -25,6 +25,10 @@
 #include "../gui/interface_definitions.hpp"
 
 namespace zlaccessibility {
+    void announce(juce::Component& source, const juce::String& message,
+                  juce::AccessibilityHandler::AnnouncementPriority priority =
+                      juce::AccessibilityHandler::AnnouncementPriority::medium);
+
     enum class UnitKind {
         kUnitless,
         kFrequency,
@@ -152,36 +156,36 @@ namespace zlaccessibility {
         }
         const auto suffix = juce::String(end_ptr).trim().toLowerCase();
         switch (unit_kind) {
-            case UnitKind::kUnitless:
-                return suffix.isEmpty() ? std::optional<double>{value} : std::nullopt;
-            case UnitKind::kFrequency:
-                if (suffix.isEmpty() || suffix == "hz") {
-                    return value;
-                }
-                if (suffix == "k" || suffix == "khz") {
-                    return value * 1000.0;
-                }
-                return std::nullopt;
-            case UnitKind::kDecibels:
-                return (suffix.isEmpty() || suffix == "db") ? std::optional<double>{value} : std::nullopt;
-            case UnitKind::kMilliseconds:
-                if (suffix.isEmpty() || suffix == "ms") {
-                    return value;
-                }
-                if (suffix == "s" || suffix == "sec" || suffix == "secs") {
-                    return value * 1000.0;
-                }
-                return std::nullopt;
-            case UnitKind::kPercent:
-                return (suffix.isEmpty() || suffix == "%") ? std::optional<double>{value} : std::nullopt;
-            case UnitKind::kNormalizedPercent:
-                if (suffix == "%") {
-                    return value * 0.01;
-                }
-                if (suffix.isEmpty()) {
-                    return value;
-                }
-                return std::nullopt;
+        case UnitKind::kUnitless:
+            return suffix.isEmpty() ? std::optional<double>{value} : std::nullopt;
+        case UnitKind::kFrequency:
+            if (suffix.isEmpty() || suffix == "hz") {
+                return value;
+            }
+            if (suffix == "k" || suffix == "khz") {
+                return value * 1000.0;
+            }
+            return std::nullopt;
+        case UnitKind::kDecibels:
+            return (suffix.isEmpty() || suffix == "db") ? std::optional<double>{value} : std::nullopt;
+        case UnitKind::kMilliseconds:
+            if (suffix.isEmpty() || suffix == "ms") {
+                return value;
+            }
+            if (suffix == "s" || suffix == "sec" || suffix == "secs") {
+                return value * 1000.0;
+            }
+            return std::nullopt;
+        case UnitKind::kPercent:
+            return (suffix.isEmpty() || suffix == "%") ? std::optional<double>{value} : std::nullopt;
+        case UnitKind::kNormalizedPercent:
+            if (suffix == "%") {
+                return value * 0.01;
+            }
+            if (suffix.isEmpty()) {
+                return value;
+            }
+            return std::nullopt;
         }
         return std::nullopt;
     }
@@ -203,7 +207,8 @@ namespace zlaccessibility {
     class AccessibleOverlayHost final : public juce::Component,
                                         private juce::Timer {
     public:
-        explicit AccessibleOverlayHost(zlgui::UIBase& base) : base_(base) {
+        explicit AccessibleOverlayHost(zlgui::UIBase& base) :
+            base_(base) {
             setInterceptsMouseClicks(false, true);
             setAccessible(true);
             setWantsKeyboardFocus(false);
@@ -326,9 +331,9 @@ namespace zlaccessibility {
                                    private juce::ComponentListener {
     public:
         explicit AccessibleSlider(const juce::String& title = "",
-                                  const UnitKind unit_kind = UnitKind::kUnitless)
-            : unit_kind_(unit_kind),
-              editor_key_interceptor_(*this) {
+                                  const UnitKind unit_kind = UnitKind::kUnitless) :
+            unit_kind_(unit_kind),
+            editor_key_interceptor_(*this) {
             setSliderStyle(juce::Slider::LinearHorizontal);
             setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
             setScrollWheelEnabled(false);
@@ -556,15 +561,15 @@ namespace zlaccessibility {
     private:
         class Handler final : public juce::AccessibilityHandler {
         public:
-            explicit Handler(AccessibleSlider& owner)
-                : juce::AccessibilityHandler(
-                      owner,
-                      juce::AccessibilityRole::slider,
-                      juce::AccessibilityActions().addAction(juce::AccessibilityActionType::press, [&owner]() {
-                          owner.openTextEditor();
-                      }),
-                      Interfaces{std::make_unique<ValueInterface>(owner)}),
-                  owner_(owner) {
+            explicit Handler(AccessibleSlider& owner) :
+                juce::AccessibilityHandler(
+                    owner,
+                    juce::AccessibilityRole::slider,
+                    juce::AccessibilityActions().addAction(juce::AccessibilityActionType::press, [&owner]() {
+                        owner.openTextEditor();
+                    }),
+                    Interfaces{std::make_unique<ValueInterface>(owner)}),
+                owner_(owner) {
             }
 
             juce::String getHelp() const override {
@@ -575,7 +580,8 @@ namespace zlaccessibility {
         private:
             class ValueInterface final : public juce::AccessibilityValueInterface {
             public:
-                explicit ValueInterface(AccessibleSlider& owner) : owner_(owner) {
+                explicit ValueInterface(AccessibleSlider& owner) :
+                    owner_(owner) {
                 }
 
                 bool isReadOnly() const override { return !owner_.isEnabled(); }
@@ -614,7 +620,8 @@ namespace zlaccessibility {
 
         class EditorKeyInterceptor final : public juce::KeyListener {
         public:
-            explicit EditorKeyInterceptor(AccessibleSlider& owner) : owner_(owner) {
+            explicit EditorKeyInterceptor(AccessibleSlider& owner) :
+                owner_(owner) {
             }
 
             bool keyPressed(const juce::KeyPress& key, juce::Component*) override {
@@ -651,15 +658,15 @@ namespace zlaccessibility {
 
         void reportInvalidInput() {
             const auto msg = "Invalid value for " + getTitle() + ". Value remains " + getFormattedValue();
-            juce::AccessibilityHandler::postAnnouncement(
-                msg, juce::AccessibilityHandler::AnnouncementPriority::high);
+            announce(*this, msg, juce::AccessibilityHandler::AnnouncementPriority::high);
             if (overlay_host_ != nullptr) {
                 overlay_host_->showStatusMessage(msg);
             }
         }
 
         void focusAccessibleFallback() {
-            for (auto* ancestor = getParentComponent(); ancestor != nullptr; ancestor = ancestor->getParentComponent()) {
+            for (auto* ancestor = getParentComponent(); ancestor != nullptr; ancestor = ancestor->
+                 getParentComponent()) {
                 if (!ancestor->isShowing() || !ancestor->isEnabled()) {
                     continue;
                 }
