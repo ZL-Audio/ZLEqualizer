@@ -24,7 +24,7 @@ PluginEditor::PluginEditor(PluginProcessor& p) :
                     zlpanel::getValue(state_, zlstate::PTooltipLang::kID))))
 #if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
     , accessible_overlay_host_(base_.gui),
-    accessible_layer_(p, base_, accessible_overlay_host_)
+    accessible_layer_(p, base_, accessible_overlay_host_, main_panel_.getControlPanel().getMatchControlPanel())
 #endif
 {
     // set font

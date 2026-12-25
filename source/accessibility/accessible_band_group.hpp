@@ -12,6 +12,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -21,6 +22,7 @@
 #include "../gui/attachment/component_updater.hpp"
 #include "../gui/attachment/slider_attachment.hpp"
 #include "../state/ui_state.hpp"
+#include "accessible_slider.hpp"
 #include "accessible_widgets.hpp"
 
 namespace zlaccessibility {

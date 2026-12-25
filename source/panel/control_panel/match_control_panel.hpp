@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include "../../state/ui_state.hpp"
 
 #include "../../PluginProcessor.hpp"
@@ -37,6 +39,69 @@ namespace zlpanel {
         int getIdealWidth() const;
 
         void resized() override;
+
+        /**
+         * share the panel's ranges, defaults and change handlers with keyboard controls
+         */
+        juce::Slider& getShiftSlider() {
+            return shift_slider_.getSlider();
+        }
+
+        juce::Slider& getScaleSlider() {
+            return scale_slider_.getSlider();
+        }
+
+        juce::Slider& getTiltSlider() {
+            return slope_slider_.getSlider();
+        }
+
+        juce::ComboBox& getLimitBox() {
+            return limit_combobox_.getBox();
+        }
+
+        /**
+         * @return the band count slider only while a fit has adjustable results
+         */
+        juce::Slider* getNumBandSlider() {
+            return hasFit() && num_band_slider_.isEnabled() ? &num_band_slider_.getSlider() : nullptr;
+        }
+
+        [[nodiscard]] MatchFFTPanel::SideMode getTargetMode() const { return target_mode_; }
+
+        /**
+         * update both the target selector and the analyzer
+         * @param mode the selected target, using kPreset only after a successful load
+         */
+        void setTargetMode(MatchFFTPanel::SideMode mode);
+
+        [[nodiscard]] bool isFitting() const {
+            return match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch;
+        }
+
+        [[nodiscard]] bool isDiffReady() const {
+            return match_fft_panel_.isDiffReady();
+        }
+
+        [[nodiscard]] bool hasFit() const {
+            return num_band_slider_.isVisible();
+        }
+
+        /**
+         * replace the current bands only when a difference curve is ready
+         * @return true if a new fit started
+         */
+        bool startFit() const;
+
+        void resetMatch() const;
+
+        /**
+         * report the outcome of a native preset dialog to the initiating control
+         */
+        using PresetCallback = std::function<void(const juce::String&)>;
+
+        void saveToPreset(const PresetCallback& on_complete = {});
+
+        void loadFromPreset(const PresetCallback& on_complete = {});
 
     private:
         PluginProcessor& p_ref_;
@@ -83,12 +148,6 @@ namespace zlpanel {
         void visibilityChanged() override;
 
         void clearAllBands() const;
-
-        void resetMatch() const;
-
-        void saveToPreset();
-
-        void loadFromPreset();
 
         void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier& property) override;
     };

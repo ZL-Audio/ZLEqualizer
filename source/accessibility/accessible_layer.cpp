@@ -14,30 +14,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
+#include <utility>
 
 #include "../panel/helper/band_helper.hpp"
 #include "../panel/helper/freq_helper.hpp"
+#include "accessible_overlay_host.hpp"
+#include "accessible_value.hpp"
 
 namespace zlaccessibility {
     namespace {
-        void setupActionButton(juce::TextButton& button, const juce::String& title, juce::Component& parent) {
-            button.setButtonText(title);
-            button.setTitle(title);
-            button.setWantsKeyboardFocus(true);
-            parent.addAndMakeVisible(button);
-        }
-
-        void setupComboBox(juce::ComboBox& box,
-                           const juce::String& title,
-                           const juce::StringArray& choices,
-                           juce::Component& parent) {
-            box.setTitle(title);
-            box.addItemList(choices, 1);
-            box.setScrollWheelEnabled(false);
-            box.setWantsKeyboardFocus(true);
-            parent.addAndMakeVisible(box);
-        }
-
         void layoutChildrenInGroup(juce::Component& group) {
             const auto bounds = group.getLocalBounds();
             if (bounds.isEmpty()) {
@@ -89,10 +75,14 @@ namespace zlaccessibility {
 #endif
     }
 
-    AccessibleLayer::AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host)
+    AccessibleLayer::AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host,
+                                     zlpanel::MatchControlPanel& match_panel)
         : p_ref_(p),
           base_(base),
           overlay_host_(overlay_host),
+          match_group_(match_panel, overlay_host, [this]() {
+              match_button_.setToggleState(false, juce::sendNotificationSync);
+          }),
           output_gain_slider_("Output Gain", UnitKind::kDecibels),
           gain_scale_slider_("Gain Scale", UnitKind::kPercent),
           lookahead_slider_("Lookahead", UnitKind::kMilliseconds),
@@ -143,7 +133,13 @@ namespace zlaccessibility {
                 zlpanel::updateValue(para, 1.f);
             }
         };
+        setupToggle(match_button_, "EQ Match", global_group_);
+        match_button_.onClick = [this]() {
+            base_.setPanelProperty(zlgui::PanelSettingIdx::kMatchPanel, match_button_.getToggleState() ? 1.0 : 0.0);
+            syncMatchVisibility();
+        };
         addAndMakeVisible(global_group_);
+        addChildComponent(match_group_);
 
         // place add and paste before the band groups
         setupActionButton(add_band_button_, "Add Band", bands_group_);
@@ -237,7 +233,9 @@ namespace zlaccessibility {
         if (bounds.isEmpty()) {
             return;
         }
-        for (auto* group : {&global_group_, &bands_group_, &output_group_, &analyzer_group_}) {
+        const std::array<AccessibleGroup*, 5> groups{
+            &global_group_, &match_group_, &bands_group_, &output_group_, &analyzer_group_};
+        for (auto* group : groups) {
             group->setBounds(bounds);
             layoutChildrenInGroup(*group);
         }
@@ -265,7 +263,7 @@ namespace zlaccessibility {
             output_stereo_box_.setVisible(!main_mono);
             output_group_.setTitle(main_mono ? "Mono Output Controls" : "Output Controls");
         }
-        syncActiveBandGroups();
+        syncMatchVisibility();
         syncSmoothBoxVisibility();
         syncLoudnessMatchToggle();
         updateFocusBanner(juce::Component::getCurrentlyFocusedComponent());
@@ -286,6 +284,29 @@ namespace zlaccessibility {
             }
         }
         return false;
+    }
+
+    void AccessibleLayer::syncMatchVisibility() {
+        const auto open = static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel)) > 0.5;
+        match_button_.setToggleState(open, juce::dontSendNotification);
+        const auto changed = match_group_.isVisible() != open;
+        if (changed && (open ? bands_group_.hasKeyboardFocus(true) : match_group_.hasKeyboardFocus(true))) {
+            match_button_.grabKeyboardFocus();
+        }
+        bands_group_.setVisible(!open);
+        match_group_.setVisible(open);
+        if (open) {
+            using SyncReason = AccessibleMatchGroup::SyncReason;
+            match_group_.syncFromState(changed ? SyncReason::kOpen : SyncReason::kRefresh,
+                                       match_button_.hasKeyboardFocus(false));
+        } else {
+            syncActiveBandGroups();
+        }
+        if (changed) {
+            if (auto* handler = getAccessibilityHandler()) {
+                handler->notifyAccessibilityEvent(juce::AccessibilityEvent::structureChanged);
+            }
+        }
     }
 
     void AccessibleLayer::syncActiveBandGroups() {
@@ -532,6 +553,10 @@ namespace zlaccessibility {
              parent = parent->getParentComponent()) {
             if (auto* band_group = dynamic_cast<AccessibleBandGroup*>(parent)) {
                 context = "Band " + juce::String(band_group->getBandIndex());
+                break;
+            }
+            if (parent == &match_group_) {
+                context = "EQ Match";
                 break;
             }
             if (parent == &global_group_ || parent == &bands_group_

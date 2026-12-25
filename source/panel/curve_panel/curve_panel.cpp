@@ -273,6 +273,7 @@ namespace zlpanel {
         if (base_.isPanelIdentifier(zlgui::PanelSettingIdx::kMatchPanel, property)) {
             const auto f = static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel));
             const auto idx = static_cast<int>(std::round(f));
+            top_panel_.syncMatchButton(idx > 0);
             match_fft_panel_.setVisible(idx > 0);
             is_match_on_.store(idx > 0, std::memory_order::relaxed);
             scale_panel_.setVisible(idx > 0);

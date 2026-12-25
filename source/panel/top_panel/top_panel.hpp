@@ -38,6 +38,10 @@ namespace zlpanel {
 
         void closeMatch();
 
+        void syncMatchButton(const bool open) {
+            match_button_.getButton().setToggleState(open, juce::dontSendNotification);
+        }
+
         void setScaleGradientWidth(float width);
 
     private:

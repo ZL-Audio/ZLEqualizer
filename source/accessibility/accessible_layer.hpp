@@ -21,9 +21,48 @@
 #include "../gui/attachment/slider_attachment.hpp"
 #include "../state/ui_state.hpp"
 #include "accessible_band_group.hpp"
+#include "accessible_match_group.hpp"
+#include "accessible_slider.hpp"
 #include "accessible_widgets.hpp"
 
 namespace zlaccessibility {
+    /**
+     * suppress painting of the keyboard controls over the main panel
+     */
+    class NoPaintLookAndFeel final : public juce::LookAndFeel_V4 {
+    public:
+        NoPaintLookAndFeel() {
+            setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+            setColour(juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
+        }
+
+        void drawRotarySlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override {
+        }
+
+        void drawLinearSlider(juce::Graphics&, int, int, int, int, float, float, float,
+                              juce::Slider::SliderStyle, juce::Slider&) override {
+        }
+
+        void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override {
+        }
+
+        void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override {
+        }
+
+        void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool, bool) override {
+        }
+
+        void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override {
+        }
+
+        void drawLabel(juce::Graphics&, juce::Label&) override {
+        }
+
+        void drawScrollbar(juce::Graphics&, juce::ScrollBar&, int, int, int, int, bool, int, int, bool,
+                           bool) override {
+        }
+    };
+
     /**
      * expose the editor controls to the keyboard and screen readers
      * while the main panel handles painting and mouse input
@@ -37,8 +76,10 @@ namespace zlaccessibility {
          * @param p the processor that owns the parameters
          * @param base the editor state shared with the main panel
          * @param overlay_host the sibling component for focus feedback and text entry
+         * @param match_panel the editor's EQ Match controls and actions
          */
-        AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host);
+        AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host,
+                        zlpanel::MatchControlPanel& match_panel);
 
         ~AccessibleLayer() override;
 
@@ -71,6 +112,7 @@ namespace zlaccessibility {
         // top-level groups
         AccessibleGroup global_group_{"Global Controls"};
         AccessibleGroup bands_group_{"EQ Bands"};
+        AccessibleMatchGroup match_group_;
         AccessibleGroup output_group_{"Output Controls"};
         AccessibleGroup analyzer_group_{"Analyzer and Display Controls"};
 
@@ -78,6 +120,7 @@ namespace zlaccessibility {
         juce::ComboBox filter_structure_box_;
         AccessibleToggleButton bypass_button_;
         AccessibleToggleButton ext_side_button_;
+        AccessibleToggleButton match_button_;
 
         // band actions and active band groups
         juce::TextButton add_band_button_;
@@ -145,6 +188,11 @@ namespace zlaccessibility {
         double current_sample_rate_{0.0};
         double freq_max_{20000.0};
         bool syncing_{false};
+
+        /**
+         * switch between band editing and EQ Match without leaving focus in a hidden group
+         */
+        void syncMatchVisibility();
 
         /**
          * keep groups for enabled and bypassed bands in slot order

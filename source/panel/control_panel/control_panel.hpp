@@ -40,6 +40,8 @@ namespace zlpanel {
 
         void updateSampleRate(double sample_rate);
 
+        MatchControlPanel& getMatchControlPanel() { return match_control_panel_; }
+
         void setMainMono(const bool mono) {
             left_control_panel_.setMono(mono);
         }

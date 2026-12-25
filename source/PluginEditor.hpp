@@ -15,6 +15,7 @@
 
 #if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
 #include "accessibility/accessible_layer.hpp"
+#include "accessibility/accessible_overlay_host.hpp"
 #endif
 #include "panel/main_panel.hpp"
 #include "state/state.hpp"

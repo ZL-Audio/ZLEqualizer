@@ -125,8 +125,7 @@ namespace zlpanel {
             if (mode == MatchFFTPanel::SideMode::kPreset) {
                 loadFromPreset();
             } else {
-                target_mode_ = mode;
-                match_fft_panel_.setSideMode(mode);
+                setTargetMode(mode);
             }
         };
         addAndMakeVisible(target_box_);
@@ -177,17 +176,7 @@ namespace zlpanel {
         };
         addAndMakeVisible(limit_combobox_);
 
-        fit_start_button_.getButton().onClick = [this]() {
-            if (match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch
-                || !match_fft_panel_.isDiffReady()) {
-                return;
-            }
-            clearAllBands();
-            base_.setPanelProperty(zlgui::PanelSettingIdx::kMaximumNumBand, 0.0);
-            base_.setPanelProperty(zlgui::PanelSettingIdx::kSuggestedNumBand, 0.0);
-            base_.setPanelProperty(zlgui::PanelSettingIdx::kMatchPanel, 2.0);
-            match_fft_panel_.setMatchPhase(MatchFFTPanel::MatchPhase::kMatch);
-        };
+        fit_start_button_.getButton().onClick = [this]() { startFit(); };
         addAndMakeVisible(fit_start_button_);
 
         fit_reset_button_.getButton().onClick = [this]() {
@@ -205,9 +194,7 @@ namespace zlpanel {
 
         draw_button_.getButton().setToggleState(true, juce::dontSendNotification);
         match_fft_panel_.setDiffDrawOn(true);
-        target_mode_ = MatchFFTPanel::SideMode::kBalance;
-        target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
-        match_fft_panel_.setSideMode(target_mode_);
+        setTargetMode(MatchFFTPanel::SideMode::kBalance);
         limit_combobox_.getBox().setSelectedItemIndex(1, juce::dontSendNotification);
         match_fft_panel_.setMatchLimit(12.f);
 
@@ -321,6 +308,24 @@ namespace zlpanel {
         }
     }
 
+    void MatchControlPanel::setTargetMode(const MatchFFTPanel::SideMode mode) {
+        target_mode_ = mode;
+        target_box_.getBox().setSelectedItemIndex(static_cast<int>(mode), juce::dontSendNotification);
+        match_fft_panel_.setSideMode(mode);
+    }
+
+    bool MatchControlPanel::startFit() const {
+        if (!isVisible() || isFitting() || !isDiffReady()) {
+            return false;
+        }
+        clearAllBands();
+        base_.setPanelProperty(zlgui::PanelSettingIdx::kMaximumNumBand, 0.0);
+        base_.setPanelProperty(zlgui::PanelSettingIdx::kSuggestedNumBand, 0.0);
+        base_.setPanelProperty(zlgui::PanelSettingIdx::kMatchPanel, 2.0);
+        match_fft_panel_.setMatchPhase(MatchFFTPanel::MatchPhase::kMatch);
+        return true;
+    }
+
     void MatchControlPanel::resetMatch() const {
         const auto status_value = static_cast<double>(
             base_.getPanelProperty(zlgui::PanelSettingIdx::kMatchPanel));
@@ -333,56 +338,70 @@ namespace zlpanel {
         base_.setPanelProperty(zlgui::PanelSettingIdx::kMatchPanel, 1.0);
     }
 
-    void MatchControlPanel::saveToPreset() {
+    void MatchControlPanel::saveToPreset(const PresetCallback& on_complete) {
         chooser_ = std::make_unique<juce::FileChooser>(
             "Save the match preset...", kPresetDirectory.getChildFile("match.csv"), "*.csv",
             true, false, nullptr);
         constexpr auto setting_save_flags = juce::FileBrowserComponent::saveMode |
             juce::FileBrowserComponent::warnAboutOverwriting;
-        chooser_->launchAsync(setting_save_flags, [this](const juce::FileChooser& chooser) {
-            if (chooser.getResults().size() <= 0) { return; }
-            match_fft_panel_.saveToPreset(preset_freqs_, preset_dbs_);
-            juce::File preset_file(chooser.getResult().withFileExtension("csv"));
-            if (juce::FileOutputStream output(preset_file); output.openedOk()) {
-                output.setPosition(0);
-                output.truncate();
-                for (size_t i = 0; i < preset_freqs_.size(); ++i) {
-                    output.writeText(juce::String(preset_freqs_[i]), false, false, nullptr);
-                    output.writeText(",", false, false, nullptr);
-                    output.writeText(juce::String(preset_dbs_[i]), false, false, nullptr);
-                    output.writeText("\n", false, false, nullptr);
-                }
+        chooser_->launchAsync(setting_save_flags, [this, on_complete](const juce::FileChooser& chooser) {
+            if (chooser.getResults().isEmpty()) {
+                juce::NullCheckedInvocation::invoke(on_complete, "Save cancelled");
+                return;
             }
+            match_fft_panel_.saveToPreset(preset_freqs_, preset_dbs_);
+            if (preset_freqs_.size() < 2 || preset_freqs_.size() != preset_dbs_.size()) {
+                juce::NullCheckedInvocation::invoke(on_complete, "No target curve to save");
+                return;
+            }
+            juce::String csv;
+            for (size_t i = 0; i < preset_freqs_.size(); ++i) {
+                csv << juce::String(preset_freqs_[i]) << "," << juce::String(preset_dbs_[i]) << "\n";
+            }
+            const auto preset_file = chooser.getResult().withFileExtension("csv");
+            // keep the previous preset if writing the new curve fails
+            const juce::TemporaryFile temporary(preset_file);
+            const auto saved = temporary.getFile().appendText(csv, false, false, "\n")
+                && temporary.getFile().getSize() == static_cast<juce::int64>(csv.getNumBytesAsUTF8())
+                && temporary.overwriteTargetFileWithTemporary();
+            juce::NullCheckedInvocation::invoke(on_complete, saved
+                                                ? "Saved " + preset_file.getFileName()
+                                                : "Could not save the match preset");
         });
     }
 
-    void MatchControlPanel::loadFromPreset() {
+    void MatchControlPanel::loadFromPreset(const PresetCallback& on_complete) {
         chooser_ = std::make_unique<juce::FileChooser>(
             "Load the match preset...", kPresetDirectory, "*.csv",
             true, false, nullptr);
-        constexpr auto settingOpenFlags = juce::FileBrowserComponent::openMode |
+        constexpr auto setting_open_flags = juce::FileBrowserComponent::openMode |
             juce::FileBrowserComponent::canSelectFiles;
-        chooser_->launchAsync(settingOpenFlags, [this](const juce::FileChooser& chooser) {
+        chooser_->launchAsync(setting_open_flags, [this, on_complete](const juce::FileChooser& chooser) {
             // keep the current target until the preset is validated
             target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
-            if (chooser.getResults().size() <= 0) { return; }
+            if (chooser.getResults().isEmpty()) {
+                juce::NullCheckedInvocation::invoke(on_complete, "Load cancelled");
+                return;
+            }
             const juce::File preset_file(chooser.getResult());
             juce::FileInputStream input(preset_file);
             if (!input.openedOk()) {
+                juce::NullCheckedInvocation::invoke(on_complete, "Could not open the match preset");
                 return;
             }
             const auto contents = input.readEntireStreamAsString().toStdString();
             if (input.getStatus().failed()) {
+                juce::NullCheckedInvocation::invoke(on_complete, "Could not read the match preset");
                 return;
             }
             std::istringstream csv{contents};
             if (!match_preset_csv::parse(csv, preset_freqs_, preset_dbs_)) {
+                juce::NullCheckedInvocation::invoke(on_complete, "Invalid match preset");
                 return;
             }
             match_fft_panel_.loadFromPreset(preset_freqs_, preset_dbs_);
-            target_mode_ = MatchFFTPanel::SideMode::kPreset;
-            target_box_.getBox().setSelectedItemIndex(static_cast<int>(target_mode_), juce::dontSendNotification);
-            match_fft_panel_.setSideMode(target_mode_);
+            setTargetMode(MatchFFTPanel::SideMode::kPreset);
+            juce::NullCheckedInvocation::invoke(on_complete, "Loaded " + preset_file.getFileName());
         });
     }
 

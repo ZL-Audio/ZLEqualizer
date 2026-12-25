@@ -13,31 +13,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "../panel/helper/band_helper.hpp"
 #include "../panel/helper/freq_note.hpp"
+#include "accessible_value.hpp"
 
 namespace zlaccessibility {
-    namespace {
-        void setupActionButton(juce::TextButton& button, const juce::String& title, juce::Component& parent) {
-            button.setButtonText(title);
-            button.setTitle(title);
-            button.setWantsKeyboardFocus(true);
-            parent.addAndMakeVisible(button);
-        }
-
-        void setupComboBox(juce::ComboBox& box,
-                           const juce::String& title,
-                           const juce::StringArray& choices,
-                           juce::Component& parent) {
-            box.setTitle(title);
-            box.addItemList(choices, 1);
-            box.setScrollWheelEnabled(false);
-            box.setWantsKeyboardFocus(true);
-            parent.addAndMakeVisible(box);
-        }
-    }
-
     AccessibleBandGroup::AccessibleBandGroup(PluginProcessor& p,
                                              zlgui::UIState& base,
                                              const size_t band_index,
