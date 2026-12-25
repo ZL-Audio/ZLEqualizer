@@ -152,14 +152,6 @@ namespace zlaccessibility {
                 zlpanel::updateValue(para, 1.f);
             }
         };
-        setupToggle(ui_settings_button_, "UI Settings", global_group_);
-        ui_settings_button_.onClick = [this]() {
-            if (syncing_) {
-                return;
-            }
-            base_.setPanelProperty(zlgui::PanelSettingIdx::kUISettingPanel,
-                                   ui_settings_button_.getToggleState() ? 1.f : 0.f);
-        };
         addAndMakeVisible(global_group_);
 
         // EQ Bands group (Add Band + Paste Band + lazy active AccessibleBandGroups)
@@ -237,7 +229,6 @@ namespace zlaccessibility {
         addAndMakeVisible(analyzer_group_);
 
         base_.getSoloWholeIdxTree().addListener(this);
-        base_.getPanelValueTree().addListener(this);
         juce::Desktop::getInstance().addFocusChangeListener(this);
 
         syncFromState();
@@ -245,7 +236,6 @@ namespace zlaccessibility {
 
     AccessibleLayer::~AccessibleLayer() {
         juce::Desktop::getInstance().removeFocusChangeListener(this);
-        base_.getPanelValueTree().removeListener(this);
         base_.getSoloWholeIdxTree().removeListener(this);
         overlay_host_.setFocusBannerText({});
         setLookAndFeel(nullptr);
@@ -287,7 +277,6 @@ namespace zlaccessibility {
         syncActiveBandGroups();
         syncSmoothBoxVisibility();
         syncLoudnessMatchToggle();
-        syncUISettingsToggle();
         updateFocusBanner(juce::Component::getCurrentlyFocusedComponent());
     }
 
@@ -539,14 +528,6 @@ namespace zlaccessibility {
         }
     }
 
-    void AccessibleLayer::syncUISettingsToggle() {
-        const juce::ScopedValueSetter<bool> guard(syncing_, true);
-        const auto open = static_cast<double>(base_.getPanelProperty(zlgui::PanelSettingIdx::kUISettingPanel)) > 0.5;
-        if (ui_settings_button_.getToggleState() != open) {
-            ui_settings_button_.setToggleState(open, juce::dontSendNotification);
-        }
-    }
-
     void AccessibleLayer::updateFocusBanner(juce::Component* focused) {
         if (focused == nullptr || !isParentOf(focused)) {
             overlay_host_.setFocusBannerText({});
@@ -587,16 +568,11 @@ namespace zlaccessibility {
         return base_.getCurveDBScale(idx);
     }
 
-    void AccessibleLayer::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) {
-        if (tree == base_.getSoloWholeIdxTree()) {
-            for (auto& group : band_groups_) {
-                if (group != nullptr) {
-                    group->syncSoloToggles();
-                }
+    void AccessibleLayer::valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) {
+        for (auto& group : band_groups_) {
+            if (group != nullptr) {
+                group->syncSoloToggles();
             }
-        } else if (tree == base_.getPanelValueTree()
-                   && base_.isPanelIdentifier(zlgui::PanelSettingIdx::kUISettingPanel, property)) {
-            syncUISettingsToggle();
         }
     }
 

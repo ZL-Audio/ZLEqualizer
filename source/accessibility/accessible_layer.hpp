@@ -60,7 +60,6 @@ namespace zlaccessibility {
         juce::ComboBox filter_structure_box_;
         juce::ToggleButton bypass_button_;
         juce::ToggleButton ext_side_button_;
-        juce::ToggleButton ui_settings_button_;
 
         // EQ Bands controls + lazy per-active-band groups
         juce::TextButton add_band_button_;
@@ -145,13 +144,11 @@ namespace zlaccessibility {
 
         void syncLoudnessMatchToggle();
 
-        void syncUISettingsToggle();
-
         void updateFocusBanner(juce::Component* focused);
 
         [[nodiscard]] float getCurrentMaxDB() const;
 
-        void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
+        void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) override;
 
         void globalFocusChanged(juce::Component* focused_component) override;
 
