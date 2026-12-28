@@ -10,7 +10,6 @@
 #pragma once
 
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <optional>
@@ -18,100 +17,60 @@
 
 #include <juce_core/juce_core.h>
 
+#include "../panel/helper/value_format.hpp"
+
 namespace zlaccessibility {
     /**
-     * units accepted when parsing slider text
+     * units for screen reader values and slider text entry
      * @note kNormalizedPercent converts 50% to 0.5 and leaves a bare 0.5 unchanged
      */
     enum class UnitKind {
         kUnitless,
         kFrequency,
         kDecibels,
+        kSignedDecibels,
         kDecibelsPerOctave,
         kMilliseconds,
         kPercent,
         kNormalizedPercent
     };
 
-    /**
-     * format a frequency in Hz, switching to kHz at 1000 Hz
-     */
-    inline juce::String formatFrequency(const double hz) {
-        char buf[32];
-        if (hz >= 10000.0) {
-            std::snprintf(buf, sizeof(buf), "%.1f kHz", hz * 0.001);
-        } else if (hz >= 1000.0) {
-            std::snprintf(buf, sizeof(buf), "%.2f kHz", hz * 0.001);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%.1f Hz", hz);
+    namespace detail {
+        /**
+         * expand a compact K suffix into the corresponding unit for speech and text entry
+         */
+        inline juce::String withUnit(const juce::String& text, const char* unit, const char* kilo_unit) {
+            return text.endsWithChar('K') ? text.dropLastCharacters(1) + kilo_unit : text + unit;
         }
-        return {buf};
     }
 
     /**
-     * include the gain sign unless the value rounds to zero
+     * format the compact value for speech, the focus banner and text entry
+     * @param format the same numeric formats as the visible control
+     * @param unit the slider's unit and sign convention
+     * @param value the value in slider units
      */
-    inline juce::String formatSignedDecibels(const double db) {
-        char buf[32];
-        if (std::abs(db) < 0.05) {
-            return "0.0 dB";
+    inline juce::String formatCompactValue(const zlpanel::value_format::ValueFormat& format,
+                                           const UnitKind unit, const double value) {
+        const juce::String text(format.compact(unit == UnitKind::kNormalizedPercent ? value * 100.0 : value));
+        switch (unit) {
+        case UnitKind::kFrequency:
+            return detail::withUnit(text, " Hz", " kHz");
+        case UnitKind::kMilliseconds:
+            return detail::withUnit(text, " ms", " s");
+        case UnitKind::kDecibels:
+            return text + " dB";
+        case UnitKind::kSignedDecibels:
+        case UnitKind::kDecibelsPerOctave:
+            return (value > 0.0 && text != "0" ? "+" + text : text)
+                + (unit == UnitKind::kDecibelsPerOctave ? " dB/oct" : " dB");
+        case UnitKind::kPercent:
+        case UnitKind::kNormalizedPercent:
+            return text + "%";
+        case UnitKind::kUnitless:
+            return text;
         }
-        std::snprintf(buf, sizeof(buf), "%+.1f dB", db);
-        return {buf};
-    }
-
-    /**
-     * format a level in dB without a leading plus sign or negative zero
-     */
-    inline juce::String formatDecibels(const double db) {
-        char buf[32];
-        if (std::abs(db) < 0.05) {
-            return "0.0 dB";
-        }
-        std::snprintf(buf, sizeof(buf), "%.1f dB", db);
-        return {buf};
-    }
-
-    /**
-     * retain more decimal places for small Q values
-     */
-    inline juce::String formatQ(const double q) {
-        char buf[32];
-        if (q < 1.0) {
-            std::snprintf(buf, sizeof(buf), "%.3f", q);
-        } else if (q < 10.0) {
-            std::snprintf(buf, sizeof(buf), "%.2f", q);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%.1f", q);
-        }
-        return {buf};
-    }
-
-    /**
-     * format a duration in milliseconds, switching to seconds at 1000 ms
-     */
-    inline juce::String formatMilliseconds(const double ms) {
-        char buf[32];
-        if (ms >= 1000.0) {
-            std::snprintf(buf, sizeof(buf), "%.2f s", ms * 0.001);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%.1f ms", ms);
-        }
-        return {buf};
-    }
-
-    /**
-     * format a percentage with at most one decimal place
-     * @param pct the value in percentage points
-     */
-    inline juce::String formatPercent(const double pct) {
-        char buf[32];
-        if (std::abs(pct - std::round(pct)) < 0.05) {
-            std::snprintf(buf, sizeof(buf), "%.0f%%", std::round(pct));
-        } else {
-            std::snprintf(buf, sizeof(buf), "%.1f%%", pct);
-        }
-        return {buf};
+        return text;
     }
 
     /**
@@ -119,7 +78,7 @@ namespace zlaccessibility {
      * @param raw_text the text entered by the user or an accessibility client
      * @param unit_kind the slider's native unit and supported suffixes
      * @param custom_parser an optional parser for special input such as note names, tried first
-     * @return the value in slider units, or std::nullopt for invalid input
+     * @return a finite value in slider units, or std::nullopt for invalid input or overflow
      */
     inline std::optional<double> parseValidatedNumber(
         const juce::String& raw_text,
@@ -129,19 +88,23 @@ namespace zlaccessibility {
         if (trimmed.isEmpty()) {
             return std::nullopt;
         }
+        const auto std_text = trimmed.toStdString();
         if (custom_parser) {
-            if (const auto custom_val = custom_parser(trimmed.toStdString());
+            if (const auto custom_val = custom_parser(std_text);
                 custom_val.has_value() && std::isfinite(*custom_val)) {
                 return custom_val;
             }
         }
-        const auto std_text = trimmed.toStdString();
         char* end_ptr = nullptr;
         const double value = std::strtod(std_text.c_str(), &end_ptr);
         if (end_ptr == std_text.c_str() || !std::isfinite(value)) {
             return std::nullopt;
         }
         const auto suffix = juce::String(end_ptr).trim().toLowerCase();
+        const auto scaled = [value](const double factor) -> std::optional<double> {
+            const auto result = value * factor;
+            return std::isfinite(result) ? std::optional<double>{result} : std::nullopt;
+        };
         switch (unit_kind) {
         case UnitKind::kUnitless:
             return suffix.isEmpty() ? std::optional<double>{value} : std::nullopt;
@@ -150,10 +113,11 @@ namespace zlaccessibility {
                 return value;
             }
             if (suffix == "k" || suffix == "khz") {
-                return value * 1000.0;
+                return scaled(1000.0);
             }
             return std::nullopt;
         case UnitKind::kDecibels:
+        case UnitKind::kSignedDecibels:
             return (suffix.isEmpty() || suffix == "db") ? std::optional<double>{value} : std::nullopt;
         case UnitKind::kDecibelsPerOctave:
             return (suffix.isEmpty() || suffix == "db/oct" || suffix == "db/octave")
@@ -163,14 +127,14 @@ namespace zlaccessibility {
                 return value;
             }
             if (suffix == "s" || suffix == "sec" || suffix == "secs") {
-                return value * 1000.0;
+                return scaled(1000.0);
             }
             return std::nullopt;
         case UnitKind::kPercent:
             return (suffix.isEmpty() || suffix == "%") ? std::optional<double>{value} : std::nullopt;
         case UnitKind::kNormalizedPercent:
             if (suffix == "%") {
-                return value * 0.01;
+                return scaled(0.01);
             }
             if (suffix.isEmpty()) {
                 return value;

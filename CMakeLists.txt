@@ -48,18 +48,9 @@ if (NOT DEFINED ZL_JUCE_COPY_PLUGIN)
     set(ZL_JUCE_COPY_PLUGIN TRUE)
 endif ()
 
+option(ZL_ACCESSIBILITY "Enable keyboard and screen reader support" OFF)
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    if (ZL_ACCESSIBILITY)
-        message(STATUS "Accessibility support is OFF on Linux")
-    endif ()
     set(ZL_ACCESSIBILITY OFF)
-elseif (NOT DEFINED ZL_ACCESSIBILITY)
-    set(ZL_ACCESSIBILITY OFF)
-endif ()
-if (ZL_ACCESSIBILITY)
-    set(ZL_EDITOR_WANTS_KEYBOARD_FOCUS TRUE)
-else ()
-    set(ZL_EDITOR_WANTS_KEYBOARD_FOCUS FALSE)
 endif ()
 message(STATUS "Accessibility support is ${ZL_ACCESSIBILITY}")
 
@@ -138,7 +129,7 @@ juce_add_plugin("${PROJECT_NAME}"
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
-        EDITOR_WANTS_KEYBOARD_FOCUS ${ZL_EDITOR_WANTS_KEYBOARD_FOCUS}
+        EDITOR_WANTS_KEYBOARD_FOCUS ${ZL_ACCESSIBILITY}
 
         AU_MAIN_TYPE kAudioUnitType_Effect
         VST3_CATEGORIES EQ

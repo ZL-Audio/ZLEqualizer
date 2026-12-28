@@ -33,6 +33,9 @@ namespace zlaccessibility {
      */
     class AccessibleGroup : public juce::Component {
     public:
+        /**
+         * @param group_title the name announced when entering the group
+         */
         explicit AccessibleGroup(const juce::String& group_title) {
             setTitle(group_title);
             setFocusContainerType(FocusContainerType::focusContainer);
@@ -40,6 +43,19 @@ namespace zlaccessibility {
             setInterceptsMouseClicks(false, false);
         }
 
+        /**
+         * give each unpainted child the group's bounds so screen readers can locate it
+         */
+        void resized() override {
+            const auto bounds = getLocalBounds();
+            for (auto* child : getChildren()) {
+                child->setBounds(bounds);
+            }
+        }
+
+        /**
+         * @return a named group whose children participate in focus traversal
+         */
         std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
             return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
         }
@@ -52,6 +68,9 @@ namespace zlaccessibility {
      */
     class AccessibleToggleButton final : public juce::ToggleButton {
     public:
+        /**
+         * @return a handler that exposes both press and toggle actions
+         */
         std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
             return std::make_unique<Handler>(*this);
         }
@@ -100,20 +119,62 @@ namespace zlaccessibility {
     }
 
     /**
+     * select enabled items in place while preserving item IDs and parameter attachments
+     */
+    class AccessibleComboBox final : public juce::ComboBox {
+    public:
+        /**
+         * enable keyboard focus and leave pointer input to the visual controls
+         */
+        AccessibleComboBox();
+
+        /**
+         * step with the arrows, jump with Home or End, and cycle with Return
+         * @param key the key press delivered to the control
+         * @return true for a handled key, including a step at either limit
+         */
+        bool keyPressed(const juce::KeyPress& key) override;
+
+        /**
+         * suppress the popup because the accessibility control spans the editor
+         */
+        void showPopup() override {}
+
+        /**
+         * @return a handler that speaks the selected label and cycles on press
+         */
+        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+
+    private:
+        class ValueInterface;
+
+        /**
+         * select the first enabled item in the search direction without wrapping
+         * @param index the zero-based item index to try first
+         * @param direction 1 to search forward or -1 to search backward
+         * @return true if an enabled item was found, even if already selected
+         */
+        bool selectFrom(int index, int direction);
+
+        /**
+         * advance to the next enabled item, wrapping at the end
+         */
+        void cycle();
+    };
+
+    /**
      * add a keyboard-operable list of choices with one-based item IDs
      * @param box the combo box to configure
      * @param title the accessible name
      * @param choices the initial items, or an empty list for custom IDs
      * @param parent the group that contains the combo box
      */
-    inline void setupComboBox(juce::ComboBox& box,
+    inline void setupComboBox(AccessibleComboBox& box,
                               const juce::String& title,
                               const juce::StringArray& choices,
                               juce::Component& parent) {
         box.setTitle(title);
         box.addItemList(choices, 1);
-        box.setScrollWheelEnabled(false);
-        box.setWantsKeyboardFocus(true);
         parent.addAndMakeVisible(box);
     }
 

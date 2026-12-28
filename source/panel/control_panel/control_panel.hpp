@@ -40,6 +40,9 @@ namespace zlpanel {
 
         void updateSampleRate(double sample_rate);
 
+        /**
+         * @return the match panel shared by the visual and accessible controls
+         */
         MatchControlPanel& getMatchControlPanel() { return match_control_panel_; }
 
         void setMainMono(const bool mono) {

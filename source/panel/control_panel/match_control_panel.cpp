@@ -8,6 +8,7 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "match_control_panel.hpp"
+#include "../helper/value_format.hpp"
 #include "match_preset_csv.hpp"
 #include "BinaryData.h"
 
@@ -199,6 +200,7 @@ namespace zlpanel {
         match_fft_panel_.setMatchLimit(12.f);
 
         base_.getPanelValueTree().addListener(this);
+        lookAndFeelChanged();
     }
 
     MatchControlPanel::~MatchControlPanel() {
@@ -220,6 +222,14 @@ namespace zlpanel {
         const auto padding = getPaddingSize(font_size);
 
         return 6 * padding + 2 * (padding / 2) + 3 * small_slider_width + 2 * button_size;
+    }
+
+    void MatchControlPanel::lookAndFeelChanged() {
+        const auto style = base_.gui.getValueStyle();
+        value_format::kMatchShift.applyTo(shift_slider_, style);
+        value_format::kMatchScale.applyTo(scale_slider_, style);
+        value_format::kMatchTilt.applyTo(slope_slider_, style);
+        value_format::kMatchNumBands.applyTo(num_band_slider_, style);
     }
 
     void MatchControlPanel::resized() {

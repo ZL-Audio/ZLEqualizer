@@ -9,6 +9,7 @@
 
 #include "left_control_panel.hpp"
 #include "../helper/combobox_helper.hpp"
+#include "../helper/value_format.hpp"
 #include "BinaryData.h"
 
 namespace zlpanel {
@@ -150,32 +151,18 @@ namespace zlpanel {
 
         freq_slider_.permitted_characters_ = "-0123456789.kK#ABCDEFGabcdefg";
         freq_slider_.string_formatter_ = freq_note::getFrequencyFromNote;
-        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
-            freq_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {3, 2, 1, 0, 1, 0}});
-        } else {
-            freq_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 1, 0, 0, 1, 0}});
-        }
         addAndMakeVisible(freq_slider_);
 
         gain_slider_.setShowSlider2(false);
-        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
-            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
-        } else {
-            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {1, 1, 0, 0, 1, 0}});
-        }
         addAndMakeVisible(gain_slider_);
 
-        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
-            q_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {3, 2, 1, 0, 1, 0}});
-        } else {
-            q_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 1, 0, 0, 1, 0}});
-        }
         addAndMakeVisible(q_slider_);
 
         pass_scale_slider_.setEditable(false);
         addChildComponent(pass_scale_slider_);
 
         setInterceptsMouseClicks(false, true);
+        lookAndFeelChanged();
     }
 
     LeftControlPanel::~LeftControlPanel() = default;
@@ -187,6 +174,14 @@ namespace zlpanel {
         const auto padding = getPaddingSize(font_size);
 
         return 6 * padding + 2 * (padding / 2) + 4 * slider_width + button_height;
+    }
+
+    void LeftControlPanel::lookAndFeelChanged() {
+        const auto style = base_.gui.getValueStyle();
+        value_format::kFrequency.applyTo(freq_slider_, style);
+        value_format::kGain.applyTo(gain_slider_, style);
+        value_format::kQ.applyTo(q_slider_, style);
+        value_format::kPassScale.applyTo(pass_scale_slider_, style);
     }
 
     void LeftControlPanel::resized() {

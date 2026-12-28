@@ -16,8 +16,8 @@
 #include "../gui/interface_definitions.hpp"
 
 namespace zlaccessibility {
-    AccessibleOverlayHost::AccessibleOverlayHost(zlgui::UIBase& base) :
-        base_(base) {
+    AccessibleOverlayHost::AccessibleOverlayHost(zlgui::UIBase& base, const TopInset top_inset) :
+        base_(base), top_inset_(top_inset) {
         setInterceptsMouseClicks(false, true);
         setAccessible(true);
         setWantsKeyboardFocus(false);
@@ -93,7 +93,7 @@ namespace zlaccessibility {
         const auto pill_w = std::min(getWidth() - 2 * padding, text_w + 4 * padding);
         const auto pill_bounds = juce::Rectangle<int>(
             (getWidth() - pill_w) / 2,
-            padding,
+            getTopInset() + padding,
             std::max(1, pill_w),
             pill_height).toFloat();
 
@@ -117,6 +117,10 @@ namespace zlaccessibility {
         repaint();
     }
 
+    int AccessibleOverlayHost::getTopInset() const {
+        return top_inset_ != nullptr ? top_inset_(base_.getFontSize()) : 0;
+    }
+
     void AccessibleOverlayHost::layoutActiveEditor() {
         if (active_editor_ == nullptr || getLocalBounds().isEmpty()) {
             return;
@@ -124,7 +128,7 @@ namespace zlaccessibility {
         const auto font_size = std::max(12.f, base_.getFontSize() * 1.4f);
         const auto editor_w = std::min(getWidth() - 24, std::max(160, juce::roundToInt(font_size * 12.f)));
         const auto editor_h = std::max(28, juce::roundToInt(font_size * 2.1f));
-        const auto top_y = std::max(36, juce::roundToInt(font_size * 3.0f));
+        const auto top_y = getTopInset() + std::max(36, juce::roundToInt(font_size * 3.0f));
         active_editor_->setBounds((getWidth() - editor_w) / 2, top_y, editor_w, editor_h);
     }
 }

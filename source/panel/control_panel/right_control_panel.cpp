@@ -10,6 +10,7 @@
 #include "right_control_panel.hpp"
 #include <cmath>
 #include "../helper/combobox_helper.hpp"
+#include "../helper/value_format.hpp"
 #include "BinaryData.h"
 
 namespace zlpanel {
@@ -103,27 +104,14 @@ namespace zlpanel {
             }
         };
 
-        for (auto* s : {&absolute_th_slider_, &relative_th_slider_, &offset_slider_, &knee_slider_}) {
-            if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
-                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
-            } else {
-                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {1, 1, 0, 0, 1, 0}});
-            }
+        knee_scale_slider_.permitted_characters_ = "-0123456789.%";
+        for (auto* s : {&absolute_th_slider_, &relative_th_slider_, &offset_slider_, &knee_slider_, &knee_scale_slider_}) {
             addAndMakeVisible(s);
         }
-        knee_scale_slider_.value_formatter_ = [](const double value) { return zlgui::ValueToText{}(value) + "%"; };
-        knee_scale_slider_.permitted_characters_ = "-0123456789.%";
-        addAndMakeVisible(knee_scale_slider_);
         updateThresholdControls();
 
-        for (auto& s : {&attack_slider_, &release_slider_}) {
-            if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
-                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
-            } else {
-                s->setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 1, 0, 0, 1, 0}});
-            }
-            addAndMakeVisible(s);
-        }
+        addAndMakeVisible(attack_slider_);
+        addAndMakeVisible(release_slider_);
 
         label_laf_.setFontScale(1.5f);
         for (auto& l : {&freq_label_, &q_label_}) {
@@ -133,12 +121,10 @@ namespace zlpanel {
             addAndMakeVisible(l);
         }
 
-        freq_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k1K, {2, 1, 0, 1, 0, 0}});
         freq_slider_.permitted_characters_ = "-0123456789.kK#ABCDEFG";
         freq_slider_.string_formatter_ = freq_note::getFrequencyFromNote;
         addAndMakeVisible(freq_slider_);
 
-        q_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k1K, {2, 1, 0, 1, 0, 0}});
         addAndMakeVisible(q_slider_);
 
         ftype_box_.addMouseListener(this, false);
@@ -148,6 +134,7 @@ namespace zlpanel {
         setInterceptsMouseClicks(false, true);
 
         base_.getPanelValueTree().addListener(this);
+        lookAndFeelChanged();
     }
 
     RightControlPanel::~RightControlPanel() {
@@ -156,6 +143,19 @@ namespace zlpanel {
 
     int RightControlPanel::getIdealWidth() const {
         return getDynamicPanelWidth(base_.gui.getFontSize());
+    }
+
+    void RightControlPanel::lookAndFeelChanged() {
+        const auto style = base_.gui.getValueStyle();
+        value_format::kAbsoluteThreshold.applyTo(absolute_th_slider_, style);
+        value_format::kRelativeThreshold.applyTo(relative_th_slider_, style);
+        value_format::kThresholdOffset.applyTo(offset_slider_, style);
+        value_format::kKneeWidth.applyTo(knee_slider_, style);
+        value_format::kKneeScale.applyTo(knee_scale_slider_, style);
+        value_format::kAttack.applyTo(attack_slider_, style);
+        value_format::kRelease.applyTo(release_slider_, style);
+        value_format::kSideFrequency.applyTo(freq_slider_, style);
+        value_format::kSideQ.applyTo(q_slider_, style);
     }
 
     void RightControlPanel::resized() {

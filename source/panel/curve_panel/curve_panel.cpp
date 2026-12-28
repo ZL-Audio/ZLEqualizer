@@ -252,7 +252,7 @@ namespace zlpanel {
                                      / std::max(plot_height - 2.f * padding, 1.f), -1.f, 1.f) * state.max_db;
             }
         }
-        value_note_panel_.setValues(mode, state.piano_visible, frequency, gain, state.note);
+        value_note_panel_.setValues(mode, frequency, gain, state.note);
     }
 
     void CurvePanel::startThreads() {

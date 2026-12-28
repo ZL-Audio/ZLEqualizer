@@ -31,32 +31,20 @@ namespace zlaccessibility {
                                    private juce::ComponentListener {
     public:
         /**
-         * create a slider with an optional unit for text entry
          * @param title the accessible name shared by the slider and its text editor
-         * @param unit_kind the unit used to interpret typed values
+         * @param format the parameter's display formats, always read at compact precision
+         * @param unit_kind the unit for speech and text entry
          */
-        explicit AccessibleSlider(const juce::String& title = "",
-                                  UnitKind unit_kind = UnitKind::kUnitless);
+        AccessibleSlider(const juce::String& title, const zlpanel::value_format::ValueFormat& format,
+                         UnitKind unit_kind = UnitKind::kUnitless);
 
         ~AccessibleSlider() override;
-
-        /**
-         * change how the slider interprets typed values without changing its display format
-         * @param unit_kind the unit for subsequent text edits
-         */
-        void setUnitKind(UnitKind unit_kind);
 
         /**
          * choose where to display the text editor
          * @param host the shared overlay, or nullptr to edit inside the slider
          */
         void setOverlayHost(AccessibleOverlayHost* host);
-
-        /**
-         * format values for the screen reader, focus banner and text editor
-         * @param formatter the conversion from slider units to display text
-         */
-        void setValueFormatter(std::function<juce::String(double)> formatter);
 
         /**
          * accept additional input formats before trying the standard unit parser
@@ -71,7 +59,7 @@ namespace zlaccessibility {
         void setOnUserEdit(std::function<void()> callback);
 
         /**
-         * send a single drag gesture when the snapped value changes
+         * ignore non-finite input and send one drag gesture when the snapped value changes
          * @param value the requested value in slider units
          */
         void setValueWithGesture(double value);
@@ -99,10 +87,11 @@ namespace zlaccessibility {
          */
         double getAccessibilityStep() const;
 
-        /**
-         * @return the current value as text, using the slider's default conversion if no formatter is set
-         */
-        juce::String getFormattedValue();
+        /** @return the current value at compact precision with its unit */
+        juce::String getFormattedValue() const;
+
+        /** format a parameter snapshot for a summary before the slider refreshes */
+        juce::String formatValue(double value) const;
 
         /**
          * apply a text edit only while the slider is visible and enabled
@@ -131,6 +120,9 @@ namespace zlaccessibility {
          */
         bool keyPressed(const juce::KeyPress& key) override;
 
+        /**
+         * @return a slider handler with numeric adjustment, formatted speech and text entry on press
+         */
         std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     private:
@@ -149,14 +141,27 @@ namespace zlaccessibility {
             AccessibleSlider& owner_;
         };
 
+        /**
+         * watch the slider's ancestors so a hidden or disabled group cancels overlay editing
+         */
         void attachAncestorWatchers();
 
         void detachAncestorWatchers();
 
+        /**
+         * announce the rejected edit and show the retained value in the overlay
+         */
         void reportInvalidInput();
 
+        /**
+         * search outward through the focus containers for an available control
+         */
         void focusAccessibleFallback();
 
+        /**
+         * commit the edit and report any error after focus moves
+         * @param move_to_next true for Tab, false for Shift+Tab
+         */
         void handleEditorTabKey(bool move_to_next);
 
         /**
@@ -182,11 +187,14 @@ namespace zlaccessibility {
 
         void textEditorEscapeKeyPressed(juce::TextEditor&) override;
 
+        /**
+         * commit a changed value without taking focus back from the new control
+         */
         void textEditorFocusLost(juce::TextEditor&) override;
 
-        UnitKind unit_kind_{UnitKind::kUnitless};
+        const zlpanel::value_format::ValueFormat format_;
+        const UnitKind unit_kind_;
         AccessibleOverlayHost* overlay_host_{nullptr};
-        std::function<juce::String(double)> value_formatter_;
         std::function<std::optional<double>(const std::string&)> custom_string_parser_;
         std::function<void()> on_user_edit_;
         juce::String initial_editor_text_;

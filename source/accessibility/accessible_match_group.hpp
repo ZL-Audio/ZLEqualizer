@@ -24,7 +24,10 @@ namespace zlaccessibility {
      */
     class AccessibleMatchGroup final : public AccessibleGroup {
     public:
-        enum class SyncReason { kRefresh, kOpen, kPreset };
+        /**
+         * track which control should announce the result of an asynchronous target update
+         */
+        enum class SyncReason { kRefresh, kOpen, kTarget, kPreset };
 
         /**
          * bind the accessible controls to the editor's existing match panel
@@ -37,21 +40,21 @@ namespace zlaccessibility {
 
         /**
          * mirror mouse edits and report changes in analysis and fitting progress
-         * @param reason repeat the status on open and leave preset feedback to the initiating button
+         * @param reason repeat the status on open and let the target and preset controls report their own changes
          * @param toggle_focused also announce status while focus remains on the EQ Match checkbox
          */
         void syncFromState(SyncReason reason = SyncReason::kRefresh, bool toggle_focused = false);
 
     private:
         zlpanel::MatchControlPanel& panel_;
-        juce::ComboBox target_box_;
+        AccessibleComboBox target_box_;
         juce::TextButton load_button_;
-        AccessibleSlider shift_slider_{"Shift", UnitKind::kDecibels};
-        AccessibleSlider scale_slider_{"Scale", UnitKind::kNormalizedPercent};
-        AccessibleSlider tilt_slider_{"Tilt", UnitKind::kDecibelsPerOctave};
-        juce::ComboBox limit_box_;
+        AccessibleSlider shift_slider_{"Shift", zlpanel::value_format::kMatchShift, UnitKind::kSignedDecibels};
+        AccessibleSlider scale_slider_{"Scale", zlpanel::value_format::kMatchScale, UnitKind::kNormalizedPercent};
+        AccessibleSlider tilt_slider_{"Tilt", zlpanel::value_format::kMatchTilt, UnitKind::kDecibelsPerOctave};
+        AccessibleComboBox limit_box_;
         juce::TextButton fit_button_;
-        AccessibleSlider num_band_slider_{"Number of Bands"};
+        AccessibleSlider num_band_slider_{"Number of Bands", zlpanel::value_format::kMatchNumBands};
         juce::TextButton save_button_;
         juce::TextButton reset_button_;
         juce::TextButton close_button_;
@@ -71,6 +74,9 @@ namespace zlaccessibility {
          */
         [[nodiscard]] juce::String getStatus() const;
 
+        /**
+         * expose the fitted band count and move focus to the fit button if the result disappears
+         */
         void syncBandCount();
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AccessibleMatchGroup)

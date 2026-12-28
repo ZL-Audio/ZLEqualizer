@@ -26,28 +26,29 @@ namespace zlaccessibility {
                                              const double freq_max,
                                              AccessibleOverlayHost* overlay_host,
                                              Actions actions)
-        : p_ref_(p),
+        : AccessibleGroup(""),
+          p_ref_(p),
           base_(base),
           band_index_(band_index),
           band_suffix_(std::to_string(band_index)),
           actions_(std::move(actions)),
-          freq_slider_("Frequency", UnitKind::kFrequency),
-          gain_slider_("Gain", UnitKind::kDecibels),
-          pass_scale_slider_("Pass Scale Amount", UnitKind::kPercent),
-          q_slider_("Q", UnitKind::kUnitless),
-          target_gain_slider_("Target Gain", UnitKind::kDecibels),
-          threshold_slider_("Absolute Threshold", UnitKind::kDecibels),
-          relative_threshold_slider_("Relative Threshold", UnitKind::kDecibels),
-          offset_slider_("Auto Threshold Offset", UnitKind::kDecibels),
-          knee_slider_("Knee Width", UnitKind::kDecibels),
-          knee_scale_slider_("Auto Knee Scale", UnitKind::kPercent),
-          attack_slider_("Attack", UnitKind::kMilliseconds),
-          release_slider_("Release", UnitKind::kMilliseconds),
-          side_freq_slider_("Sidechain Frequency", UnitKind::kFrequency),
-          side_q_slider_("Sidechain Q", UnitKind::kUnitless),
-          rms_length_slider_("Dynamic RMS Length", UnitKind::kMilliseconds),
-          rms_mix_slider_("Dynamic RMS Mix", UnitKind::kPercent),
-          dyn_smooth_slider_("Dynamic Smooth", UnitKind::kPercent),
+          freq_slider_("Frequency", zlpanel::value_format::kFrequency, UnitKind::kFrequency),
+          gain_slider_("Gain", zlpanel::value_format::kGain, UnitKind::kSignedDecibels),
+          pass_scale_slider_("Pass Scale Amount", zlpanel::value_format::kPassScale, UnitKind::kPercent),
+          q_slider_("Q", zlpanel::value_format::kQ),
+          target_gain_slider_("Target Gain", zlpanel::value_format::kGain, UnitKind::kSignedDecibels),
+          threshold_slider_("Absolute Threshold", zlpanel::value_format::kAbsoluteThreshold, UnitKind::kDecibels),
+          relative_threshold_slider_("Relative Threshold", zlpanel::value_format::kRelativeThreshold, UnitKind::kDecibels),
+          offset_slider_("Auto Threshold Offset", zlpanel::value_format::kThresholdOffset, UnitKind::kSignedDecibels),
+          knee_slider_("Knee Width", zlpanel::value_format::kKneeWidth, UnitKind::kDecibels),
+          knee_scale_slider_("Auto Knee Scale", zlpanel::value_format::kKneeScale, UnitKind::kPercent),
+          attack_slider_("Attack", zlpanel::value_format::kAttack, UnitKind::kMilliseconds),
+          release_slider_("Release", zlpanel::value_format::kRelease, UnitKind::kMilliseconds),
+          side_freq_slider_("Sidechain Frequency", zlpanel::value_format::kSideFrequency, UnitKind::kFrequency),
+          side_q_slider_("Sidechain Q", zlpanel::value_format::kSideQ),
+          rms_length_slider_("Dynamic RMS Length", zlpanel::value_format::kRmsLength, UnitKind::kMilliseconds),
+          rms_mix_slider_("Dynamic RMS Mix", zlpanel::value_format::kRmsMix, UnitKind::kPercent),
+          dyn_smooth_slider_("Dynamic Smooth", zlpanel::value_format::kDynamicSmooth, UnitKind::kPercent),
           type_attach_(type_box_, p.parameters_, zlp::PFilterType::kID + band_suffix_, updater_),
           slope_attach_(slope_box_, p.parameters_, zlp::POrder::kID + band_suffix_, updater_),
           stereo_attach_(stereo_box_, p.parameters_, zlp::PLRMode::kID + band_suffix_, updater_),
@@ -83,10 +84,6 @@ namespace zlaccessibility {
           dynamic_on_ref_(*p.parameters_.getRawParameterValue(zlp::PDynamicON::kID + band_suffix_)),
           side_ftype_ref_(*p.parameters_.getRawParameterValue(zlp::PSideFilterType::kID + band_suffix_)),
           side_slope_ref_(*p.parameters_.getRawParameterValue(zlp::PSideOrder::kID + band_suffix_)) {
-        setInterceptsMouseClicks(false, false);
-        setFocusContainerType(FocusContainerType::focusContainer);
-        setWantsKeyboardFocus(false);
-
         setupToggle(active_button_, "Band Active", *this);
         active_button_.onClick = [this]() {
             if (syncing_) {
@@ -136,20 +133,16 @@ namespace zlaccessibility {
             slider->setOnUserEdit([this]() { syncBandSummary(); });
         }
 
-        freq_slider_.setValueFormatter(formatFrequency);
         freq_slider_.setCustomStringParser(zlpanel::freq_note::getFrequencyFromNote);
         addAndMakeVisible(freq_slider_);
 
-        gain_slider_.setValueFormatter(formatSignedDecibels);
         addAndMakeVisible(gain_slider_);
 
         setupToggle(pass_scale_on_button_, "Pass Scale", *this);
         pass_scale_on_button_.setVisible(false);
 
-        pass_scale_slider_.setValueFormatter(formatPercent);
         addChildComponent(pass_scale_slider_);
 
-        q_slider_.setValueFormatter(formatQ);
         addAndMakeVisible(q_slider_);
 
         setupToggle(dynamic_button_, "Dynamic EQ", *this);
@@ -162,8 +155,6 @@ namespace zlaccessibility {
             syncEnableStates();
         };
 
-        // dynamic controls
-        target_gain_slider_.setValueFormatter(formatSignedDecibels);
         dynamic_group_.addAndMakeVisible(target_gain_slider_);
 
         setupToggle(dyn_bypass_button_, "Dynamic Bypass", dynamic_group_);
@@ -191,19 +182,12 @@ namespace zlaccessibility {
             }
         };
 
-        threshold_slider_.setValueFormatter(formatDecibels);
         dynamic_group_.addAndMakeVisible(threshold_slider_);
-        relative_threshold_slider_.setValueFormatter(formatDecibels);
         dynamic_group_.addAndMakeVisible(relative_threshold_slider_);
-        offset_slider_.setValueFormatter(formatSignedDecibels);
         dynamic_group_.addAndMakeVisible(offset_slider_);
-        knee_slider_.setValueFormatter(formatDecibels);
         dynamic_group_.addAndMakeVisible(knee_slider_);
-        knee_scale_slider_.setValueFormatter(formatPercent);
         dynamic_group_.addAndMakeVisible(knee_scale_slider_);
-        attack_slider_.setValueFormatter(formatMilliseconds);
         dynamic_group_.addAndMakeVisible(attack_slider_);
-        release_slider_.setValueFormatter(formatMilliseconds);
         dynamic_group_.addAndMakeVisible(release_slider_);
 
         setupComboBox(side_type_box_, "Sidechain Filter Type",
@@ -221,24 +205,18 @@ namespace zlaccessibility {
         };
         setupComboBox(side_slope_box_, "Sidechain Slope", zlp::PSideOrder::kChoices, dynamic_group_);
 
-        side_freq_slider_.setValueFormatter(formatFrequency);
         side_freq_slider_.setCustomStringParser(zlpanel::freq_note::getFrequencyFromNote);
         side_freq_slider_.setOnUserEdit([this]() { unlinkSidechain(); });
         dynamic_group_.addAndMakeVisible(side_freq_slider_);
 
-        side_q_slider_.setValueFormatter(formatQ);
         side_q_slider_.setOnUserEdit([this]() { unlinkSidechain(); });
         dynamic_group_.addAndMakeVisible(side_q_slider_);
 
-        rms_length_slider_.setValueFormatter(formatMilliseconds);
         dynamic_group_.addAndMakeVisible(rms_length_slider_);
-        rms_mix_slider_.setValueFormatter(formatPercent);
         dynamic_group_.addAndMakeVisible(rms_mix_slider_);
-        dyn_smooth_slider_.setValueFormatter(formatPercent);
         dynamic_group_.addAndMakeVisible(dyn_smooth_slider_);
         addChildComponent(dynamic_group_);
 
-        // band actions
         setupActionButton(invert_gain_button_, "Invert Band Gain", *this);
         invert_gain_button_.onClick = [this]() {
             auto* para1 = p_ref_.parameters_.getParameter(zlp::PGain::kID + band_suffix_);
@@ -280,23 +258,6 @@ namespace zlaccessibility {
         syncFromState();
     }
 
-    void AccessibleBandGroup::resized() {
-        const auto bounds = getLocalBounds();
-        if (bounds.isEmpty()) {
-            return;
-        }
-        for (int i = 0; i < getNumChildComponents(); ++i) {
-            if (auto* child = getChildComponent(i)) {
-                child->setBounds(bounds);
-            }
-        }
-        for (int i = 0; i < dynamic_group_.getNumChildComponents(); ++i) {
-            if (auto* child = dynamic_group_.getChildComponent(i)) {
-                child->setBounds(dynamic_group_.getLocalBounds());
-            }
-        }
-    }
-
     void AccessibleBandGroup::focusOfChildComponentChanged(FocusChangeType) {
         if (hasKeyboardFocus(true) && base_.getSelectedBand() != band_index_) {
             base_.setSelectedBand(band_index_);
@@ -328,6 +289,10 @@ namespace zlaccessibility {
         if (summary != getTitle()) {
             setTitle(summary);
             if (auto* handler = getAccessibilityHandler()) {
+                if (const auto* focus = handler->getChildFocus();
+                    focus != nullptr && focus->getRole() == juce::AccessibilityRole::comboBox) {
+                    return;
+                }
                 handler->notifyAccessibilityEvent(juce::AccessibilityEvent::titleChanged);
             }
         }
@@ -441,20 +406,20 @@ namespace zlaccessibility {
 
         juce::String summary = "Band " + juce::String(band_index_) + ", "
             + zlp::PFilterType::kChoices[ftype] + ", "
-            + formatFrequency(freq);
+            + freq_slider_.formatValue(freq);
 
         if (gain_enabled) {
-            summary += ", " + formatSignedDecibels(gain);
+            summary += ", " + gain_slider_.formatValue(gain);
         } else if ((ftype == static_cast<int>(zldsp::filter::kLowPass)
                     || ftype == static_cast<int>(zldsp::filter::kHighPass))
                    && pass_scale_on) {
-            summary += ", Scale " + formatPercent(pass_scale_v);
+            summary += ", Scale " + pass_scale_slider_.formatValue(pass_scale_v);
         }
 
         if (ftype != static_cast<int>(zldsp::filter::kFlatTilt)
             && ftype != static_cast<int>(zldsp::filter::kFlatGain)) {
             if (order != 0) {
-                summary += ", Q " + formatQ(q);
+                summary += ", Q " + q_slider_.formatValue(q);
             }
             summary += ", " + zlp::POrder::kChoices[order];
         }

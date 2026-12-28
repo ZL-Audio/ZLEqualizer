@@ -22,16 +22,18 @@ namespace zlpanel {
 
         void resized() override;
 
-        void setValues(Mode mode, bool piano_visible, double frequency, float gain, int note);
+        void setValues(Mode mode, double frequency, float gain, int note);
 
     private:
         zlgui::UIState& base_;
         Mode mode_{Mode::kNote};
-        bool piano_visible_{false};
-        int frequency_tenths_{-1}, gain_hundredths_{0};
+        double frequency_{0.};
+        float gain_{0.f};
         int note_{-1};
         juce::String first_text_, second_text_;
         juce::ColourGradient gradient_;
+
+        void updateText();
 
         void lookAndFeelChanged() override;
     };

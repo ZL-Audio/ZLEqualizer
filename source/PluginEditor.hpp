@@ -46,7 +46,18 @@ public:
     void minimisationStateChanged(bool isNowMinimised) override;
 
 #if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    /**
+     * route Tab and Shift+Tab from the editor into the accessible controls
+     * @param key the key press received by the editor
+     * @return true if a control requested focus
+     */
     bool keyPressed(const juce::KeyPress& key) override;
+
+    /**
+     * @return the root handler for a window or focus container, otherwise an ignored wrapper
+     * @note a host wrapper already exposes the control layer and active text editor
+     */
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 #endif
 
     int getControlParameterIndex(Component& c) override;
@@ -90,10 +101,24 @@ private:
     void handleAsyncUpdate() override;
 
 #if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+    /**
+     * route entry keys received by the host wrapper through the editor's focus rules
+     * @param key the key press received by the wrapper
+     * @param originating_component the original key event target
+     * @return true if a control requested focus
+     */
     bool keyPressed(const juce::KeyPress& key, juce::Component* originating_component) override;
 
+    /**
+     * leave traversal within the accessibility layer to its controls
+     * @param key the key press from the editor or host wrapper
+     * @return true if Tab or Shift+Tab requested focus at the corresponding boundary
+     */
     bool handleEntryTabKey(const juce::KeyPress& key);
 
+    /**
+     * move the entry key listener to the current top-level host component after reparenting
+     */
     void updateHostFocusWrapper();
 #endif
 

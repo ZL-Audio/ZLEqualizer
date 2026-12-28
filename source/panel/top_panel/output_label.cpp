@@ -8,6 +8,7 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "output_label.hpp"
+#include "../helper/value_format.hpp"
 
 namespace zlpanel {
     OutputLabel::OutputLabel(PluginProcessor& p, zlgui::UIState& base,
@@ -111,20 +112,23 @@ namespace zlpanel {
     }
 
     void OutputLabel::checkUpdate() {
+        const auto style = base_.gui.getValueStyle();
+        const auto style_changed = style != c_style_;
+        c_style_ = style;
         const auto scale = scale_ref_.load(std::memory_order_relaxed);
         auto gain_db = zldsp::chore::gainToDecibels(p_ref_.getController().getDisplayedGain());
-        if (std::abs(scale - c_scale_) > 1e-3) {
+        if (style_changed || std::abs(scale - c_scale_) > 1e-3) {
             c_scale_ = scale;
-            scale_label_.setText(floatToStringSnprintf(c_scale_, 0) + "%",
+            scale_label_.setText(value_format::kGainScale.get(style)(c_scale_) + "%",
                                  juce::dontSendNotification);
             scale_label_.repaint();
         }
         if (std::abs(gain_db) < 1e-6) {
             gain_db = 0.0;
         }
-        if (std::abs(gain_db - c_gain_db_) > 1e-3) {
+        if (style_changed || std::abs(gain_db - c_gain_db_) > 1e-3) {
             c_gain_db_ = gain_db;
-            gain_label_.setText(floatToStringSnprintf(static_cast<float>(c_gain_db_), 1) + "dB",
+            gain_label_.setText(value_format::kOutputGain.get(style)(c_gain_db_) + "dB",
                                 juce::dontSendNotification);
             gain_label_.repaint();
         }

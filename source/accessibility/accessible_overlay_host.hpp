@@ -25,7 +25,13 @@ namespace zlaccessibility {
     class AccessibleOverlayHost final : public juce::Component,
                                         private juce::Timer {
     public:
-        explicit AccessibleOverlayHost(zlgui::UIBase& base);
+        using TopInset = int (*)(float font_size);
+
+        /**
+         * @param base the editor's shared font and colour settings
+         * @param top_inset optional mapping from font size to the height reserved above the overlay
+         */
+        explicit AccessibleOverlayHost(zlgui::UIBase& base, TopInset top_inset = nullptr);
 
         ~AccessibleOverlayHost() override;
 
@@ -58,15 +64,21 @@ namespace zlaccessibility {
 
         void paint(juce::Graphics& g) override;
 
+        /**
+         * @return an ignored container that leaves its active text editor accessible
+         */
         std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     private:
         zlgui::UIBase& base_;
+        const TopInset top_inset_;
         juce::Component::SafePointer<juce::TextEditor> active_editor_;
         juce::String focus_banner_text_;
         juce::String status_message_;
 
         void timerCallback() override;
+
+        [[nodiscard]] int getTopInset() const;
 
         void layoutActiveEditor();
     };

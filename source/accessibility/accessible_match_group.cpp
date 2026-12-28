@@ -24,11 +24,14 @@ namespace zlaccessibility {
             return static_cast<int>(mode) + 1;
         }
 
+        /**
+         * @param button the control that opened the native chooser
+         * @return true if restoring focus would keep the user in the same editor
+         */
         bool canRestoreFocus(const juce::Component& button) {
             if (!button.isShowing() || !button.isEnabled() || button.isCurrentlyBlockedByAnotherModalComponent()) {
                 return false;
             }
-            // leave focus alone if the user switched windows or applications
             const auto* peer = button.getPeer();
             const auto* focused = juce::Component::getCurrentlyFocusedComponent();
             return peer != nullptr && (focused == nullptr || focused->getPeer() == peer)
@@ -50,7 +53,7 @@ namespace zlaccessibility {
             const auto id = target_box_.getSelectedId();
             if (id > 0 && id != targetID(Target::kPreset)) {
                 panel_.setTargetMode(static_cast<Target>(id - 1));
-                syncFromState();
+                syncFromState(SyncReason::kTarget);
             }
         };
 
@@ -67,11 +70,8 @@ namespace zlaccessibility {
             addAndMakeVisible(slider);
         };
         bind_slider(shift_slider_, panel_.getShiftSlider());
-        shift_slider_.setValueFormatter(formatSignedDecibels);
         bind_slider(scale_slider_, panel_.getScaleSlider());
-        scale_slider_.setValueFormatter([](const double value) { return formatPercent(value * 100.0); });
         bind_slider(tilt_slider_, panel_.getTiltSlider());
-        tilt_slider_.setValueFormatter([](const double value) { return formatSignedDecibels(value) + "/oct"; });
 
         setupComboBox(limit_box_, "Gain Limit", {"6 dB", "12 dB", "30 dB", "Unlimited"}, *this);
         limit_box_.onChange = [this]() {
@@ -142,12 +142,11 @@ namespace zlaccessibility {
 
     void AccessibleMatchGroup::syncFromState(const SyncReason reason, const bool toggle_focused) {
         const auto target_id = targetID(panel_.getTargetMode());
-        // keep open and preset feedback pending until the analyzer catches up
+        // keep the reason until the analyzer catches up
         if (reason != SyncReason::kRefresh || target_id != last_target_id_) {
             pending_status_reason_ = reason;
         }
 
-        // preserve pending keyboard selections until the combo box delivers onChange
         if (target_id != last_target_id_) {
             last_target_id_ = target_id;
             target_box_.setItemEnabled(targetID(Target::kPreset), target_id == targetID(Target::kPreset));
@@ -173,6 +172,10 @@ namespace zlaccessibility {
         const auto changed = getTitle() != title;
         if (changed) {
             setTitle(title);
+            // avoid interrupting the target's own value announcement
+            if (status_reason == SyncReason::kTarget) {
+                return;
+            }
             if (auto* handler = getAccessibilityHandler()) {
                 handler->notifyAccessibilityEvent(juce::AccessibilityEvent::titleChanged);
             }
@@ -224,10 +227,11 @@ namespace zlaccessibility {
             if (!num_band_slider_.isVisible()) {
                 return "Fit complete, no bands available";
             }
-            const auto suggested = juce::roundToInt(num_band_slider_.getDoubleClickReturnValue());
-            const auto maximum = juce::roundToInt(num_band_slider_.getMaximum());
-            return "Fit complete, suggested " + juce::String(suggested) + " of " + juce::String(maximum)
-                + (maximum == 1 ? " band" : " bands");
+            const auto suggested = num_band_slider_.getDoubleClickReturnValue();
+            const auto maximum = num_band_slider_.getMaximum();
+            return "Fit complete, suggested " + num_band_slider_.formatValue(suggested)
+                + " of " + num_band_slider_.formatValue(maximum)
+                + (juce::roundToInt(maximum) == 1 ? " band" : " bands");
         }
         return "Ready to fit";
     }

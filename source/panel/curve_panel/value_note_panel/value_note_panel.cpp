@@ -9,6 +9,7 @@
 
 #include "value_note_panel.hpp"
 #include "../../helper/freq_note.hpp"
+#include "../../helper/value_format.hpp"
 
 namespace zlpanel {
     ValueNotePanel::ValueNotePanel(zlgui::UIState& base) :
@@ -42,44 +43,31 @@ namespace zlpanel {
                                          false};
     }
 
-    void ValueNotePanel::setValues(const Mode mode, const bool piano_visible,
-                                   const double frequency, const float gain, const int note) {
-        const auto frequency_tenths = mode == Mode::kNote ? -1 : static_cast<int>(std::round(frequency * 10.0));
-        const auto gain_hundredths = mode == Mode::kFrequencyGain ? static_cast<int>(std::round(gain * 100.f)) : 0;
-        const auto display_note = mode == Mode::kFrequencyGain ? -1 : note;
-        if (mode_ == mode && piano_visible_ == piano_visible && frequency_tenths_ == frequency_tenths
-            && gain_hundredths_ == gain_hundredths && note_ == display_note) {
-            return;
-        }
+    void ValueNotePanel::setValues(const Mode mode, const double frequency, const float gain, const int note) {
         mode_ = mode;
-        piano_visible_ = piano_visible;
-        frequency_tenths_ = frequency_tenths;
-        gain_hundredths_ = gain_hundredths;
-        note_ = display_note;
-        const auto note_text = note_ >= 0
+        frequency_ = frequency;
+        gain_ = gain;
+        note_ = note;
+        updateText();
+    }
+
+    void ValueNotePanel::updateText() {
+        const auto style = base_.gui.getValueStyle();
+        const auto note_text = mode_ != Mode::kFrequencyGain && note_ >= 0
             ? juce::String(freq_note::kNoteNames[static_cast<size_t>(note_ % 12)]) + juce::String(note_ / 12 - 1)
             : juce::String{};
-        if (mode == Mode::kNote) {
+        if (mode_ == Mode::kNote) {
             first_text_ = note_text;
-            second_text_ = juce::String{};
+            second_text_.clear();
         } else {
-            if (frequency_tenths_ * 0.1 < 1000.) {
-                first_text_ = juce::String(frequency_tenths_ * .1, 1);
-            } else if (frequency_tenths_ * 0.1 < 10000.) {
-                first_text_ = juce::String(static_cast<int>(std::round(frequency_tenths_ * .1)));
-            } else {
-                first_text_ = juce::String(frequency_tenths_ * .0001, 1) + "K";
-            }
-            if (mode == Mode::kFrequencyNote) {
-                second_text_ = note_text;
-            } else {
-                second_text_ = juce::String(gain_hundredths_ * .01, 2);
-            }
+            first_text_ = value_format::kFrequency.get(style)(frequency_);
+            second_text_ = mode_ == Mode::kFrequencyNote
+                ? note_text : juce::String(value_format::kGain.get(style)(gain_));
         }
         repaint();
     }
 
     void ValueNotePanel::lookAndFeelChanged() {
-        repaint();
+        updateText();
     }
 }

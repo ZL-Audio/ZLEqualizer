@@ -8,6 +8,7 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "output_panel.hpp"
+#include "../../helper/value_format.hpp"
 #include "BinaryData.h"
 
 #include <cmath>
@@ -73,11 +74,6 @@ namespace zlpanel {
         addAndMakeVisible(scale_label_);
 
         gain_slider_.setComponentID(zlp::POutputGain::kID);
-        if (base_.gui.getValueStyle() == zlgui::ValueStyle::kNormal) {
-            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {2, 2, 1, 0, 1, 0}});
-        } else {
-            gain_slider_.setValueToText(zlgui::ValueToText{zlgui::ValueToText::KiloMode::k10K, {1, 1, 0, 0, 1, 0}});
-        }
         addAndMakeVisible(gain_slider_);
 
         scale_slider_.setComponentID(zlp::PGainScale::kID);
@@ -120,6 +116,7 @@ namespace zlpanel {
 
         base_.setPanelProperty(zlgui::PanelSettingIdx::kOutputPanel, 0.);
         base_.getPanelValueTree().addListener(this);
+        lookAndFeelChanged();
     }
 
     OutputPanel::~OutputPanel() {
@@ -140,6 +137,13 @@ namespace zlpanel {
         const auto button_height = getButtonSize(font_size);
         const auto padding = getPaddingSize(font_size);
         return 5 * padding + 3 * button_height + slider_width;
+    }
+
+    void OutputPanel::lookAndFeelChanged() {
+        const auto style = base_.gui.getValueStyle();
+        value_format::kOutputGain.applyTo(gain_slider_, style);
+        value_format::kGainScale.applyTo(scale_slider_, style);
+        value_format::kLookahead.applyTo(lookahead_slider_, style);
     }
 
     void OutputPanel::resized() {

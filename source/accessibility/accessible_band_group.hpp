@@ -30,7 +30,7 @@ namespace zlaccessibility {
      * group one band's filter controls, dynamic EQ controls and actions
      * under a title that summarizes the current band settings
      */
-    class AccessibleBandGroup final : public juce::Component {
+    class AccessibleBandGroup final : public AccessibleGroup {
     public:
         /**
          * callbacks for band operations and accessibility tree changes handled by the layer
@@ -60,16 +60,13 @@ namespace zlaccessibility {
 
         ~AccessibleBandGroup() override = default;
 
-        void resized() override;
-
+        /**
+         * select this band in the graph when one of its controls gains focus
+         */
         void focusOfChildComponentChanged(FocusChangeType) override;
 
-        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
-            return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
-        }
-
         /**
-         * refresh the controls and notify screen readers when the group title changes
+         * refresh the band controls, solo state and group summary
          */
         void syncFromState();
 
@@ -108,12 +105,11 @@ namespace zlaccessibility {
 
         zlgui::attachment::ComponentUpdater updater_;
 
-        // band controls
         AccessibleToggleButton active_button_;
         AccessibleToggleButton solo_button_;
-        juce::ComboBox type_box_;
-        juce::ComboBox slope_box_;
-        juce::ComboBox stereo_box_;
+        AccessibleComboBox type_box_;
+        AccessibleComboBox slope_box_;
+        AccessibleComboBox stereo_box_;
         AccessibleSlider freq_slider_;
         AccessibleSlider gain_slider_;
         AccessibleToggleButton pass_scale_on_button_;
@@ -121,13 +117,12 @@ namespace zlaccessibility {
         AccessibleSlider q_slider_;
         AccessibleToggleButton dynamic_button_;
 
-        // dynamic controls
         AccessibleGroup dynamic_group_{"Dynamic EQ Controls"};
         AccessibleSlider target_gain_slider_;
         AccessibleToggleButton dyn_bypass_button_;
-        juce::ComboBox reference_box_;
-        juce::ComboBox mode_box_;
-        juce::ComboBox side_stereo_box_;
+        AccessibleComboBox reference_box_;
+        AccessibleComboBox mode_box_;
+        AccessibleComboBox side_stereo_box_;
         AccessibleToggleButton side_link_button_;
         AccessibleToggleButton side_solo_button_;
         AccessibleSlider threshold_slider_;
@@ -137,15 +132,14 @@ namespace zlaccessibility {
         AccessibleSlider knee_scale_slider_;
         AccessibleSlider attack_slider_;
         AccessibleSlider release_slider_;
-        juce::ComboBox side_type_box_;
-        juce::ComboBox side_slope_box_;
+        AccessibleComboBox side_type_box_;
+        AccessibleComboBox side_slope_box_;
         AccessibleSlider side_freq_slider_;
         AccessibleSlider side_q_slider_;
         AccessibleSlider rms_length_slider_;
         AccessibleSlider rms_mix_slider_;
         AccessibleSlider dyn_smooth_slider_;
 
-        // band actions
         juce::TextButton invert_gain_button_;
         juce::TextButton split_lr_button_;
         juce::TextButton split_ms_button_;
@@ -197,7 +191,7 @@ namespace zlaccessibility {
         bool syncing_{false};
 
         /**
-         * update the group title and notify screen readers only when the summary changes
+         * refresh the group title without interrupting a focused choice announcement
          */
         void syncBandSummary();
 
@@ -206,8 +200,14 @@ namespace zlaccessibility {
          */
         void syncEnableStates();
 
+        /**
+         * disable the sidechain link when its filter is edited independently
+         */
         void unlinkSidechain();
 
+        /**
+         * @return the current graph scale in dB for band operations
+         */
         [[nodiscard]] float getCurrentMaxDB() const;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AccessibleBandGroup)

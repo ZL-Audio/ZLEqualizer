@@ -37,7 +37,7 @@ PluginEditor::PluginEditor(PluginProcessor& p) :
 #endif
     juce::LookAndFeel::getDefaultLookAndFeel().setDefaultSansSerifTypeface(base_.gui.font_);
 #if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
-    // add the main panel (visual-only; native accessibility is served by accessible_layer_)
+    // expose each control only once through the accessibility layer
     addAndMakeVisible(accessible_layer_);
     main_panel_.setAccessible(false);
     main_panel_.setWantsKeyboardFocus(false);
@@ -45,7 +45,6 @@ PluginEditor::PluginEditor(PluginProcessor& p) :
     addAndMakeVisible(main_panel_);
     addAndMakeVisible(accessible_overlay_host_);
 #else
-    // add the main panel
     addAndMakeVisible(main_panel_);
 #endif
     main_panel_.getControlPanel().addMouseListener(this, true);
@@ -141,6 +140,13 @@ void PluginEditor::minimisationStateChanged(bool) {
 }
 
 #if defined(ZL_ACCESSIBILITY) && ZL_ACCESSIBILITY
+std::unique_ptr<juce::AccessibilityHandler> PluginEditor::createAccessibilityHandler() {
+    if (getParentComponent() == nullptr || isFocusContainer()) {
+        return juce::AudioProcessorEditor::createAccessibilityHandler();
+    }
+    return createIgnoredAccessibilityHandler(*this);
+}
+
 bool PluginEditor::keyPressed(const juce::KeyPress& key) {
     return handleEntryTabKey(key);
 }

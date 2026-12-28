@@ -40,6 +40,8 @@ namespace zlpanel {
 
         void resized() override;
 
+        void lookAndFeelChanged() override;
+
         void repaintCallBackSlow();
 
     private:

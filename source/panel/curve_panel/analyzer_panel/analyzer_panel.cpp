@@ -8,6 +8,7 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "analyzer_panel.hpp"
+#include "../../helper/value_format.hpp"
 #include "../../helper/combobox_helper.hpp"
 #include "BinaryData.h"
 
@@ -128,6 +129,7 @@ namespace zlpanel {
 
         base_.setPanelProperty(zlgui::PanelSettingIdx::kAnalyzerPanel, 0.);
         base_.getPanelValueTree().addListener(this);
+        lookAndFeelChanged();
     }
 
     AnalyzerPanel::~AnalyzerPanel() {
@@ -148,6 +150,10 @@ namespace zlpanel {
         const auto button_height = getButtonSize(font_size);
 
         return 8 * padding + 7 * button_height;
+    }
+
+    void AnalyzerPanel::lookAndFeelChanged() {
+        value_format::kCollisionStrength.applyTo(strength_slider_, base_.gui.getValueStyle());
     }
 
     void AnalyzerPanel::resized() {

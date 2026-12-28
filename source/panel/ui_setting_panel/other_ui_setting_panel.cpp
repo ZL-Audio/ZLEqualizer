@@ -279,13 +279,15 @@ namespace zlpanel {
                 return;
             }
             static_font_size_slider_.setVisible(true);
-            const auto max_font_size = std::floor(static_cast<float>(parent_width_) * kFontSizeOverWidth
-                                                  * zlstate::PFontScale::kMaxV);
-            const auto min_font_size = std::ceil(static_cast<float>(parent_width_) * kFontSizeOverWidth * .25f);
-            static_font_size_slider_.getSlider().setNormalisableRange(juce::NormalisableRange<double>(
-                min_font_size, max_font_size, 0.01));
-            static_font_size_slider_.getSlider().setDoubleClickReturnValue(
-                true, .5f * (min_font_size + max_font_size));
+            const auto base_font_size = static_cast<float>(parent_width_) * kFontSizeOverWidth;
+            const auto minimum = std::ceil(base_font_size * .25f * 100.f) / 100.;
+            const auto maximum = std::floor(base_font_size * zlstate::PFontScale::kMaxV * 100.f) / 100.;
+            if (maximum > minimum) {
+                auto& slider = static_font_size_slider_.getSlider();
+                slider.setNormalisableRange(juce::NormalisableRange<double>(minimum, maximum, .01));
+                slider.setDoubleClickReturnValue(true, .5 * (minimum + maximum));
+                static_font_size_slider_.visibilityChanged();
+            }
         }
         {
             bound.removeFromTop(padding);

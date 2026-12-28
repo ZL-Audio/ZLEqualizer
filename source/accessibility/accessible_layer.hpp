@@ -67,7 +67,7 @@ namespace zlaccessibility {
      * expose the editor controls to the keyboard and screen readers
      * while the main panel handles painting and mouse input
      */
-    class AccessibleLayer final : public juce::Component,
+    class AccessibleLayer final : public AccessibleGroup,
                                   private juce::ValueTree::Listener,
                                   private juce::FocusChangeListener {
     public:
@@ -83,8 +83,6 @@ namespace zlaccessibility {
 
         ~AccessibleLayer() override;
 
-        void resized() override;
-
         /**
          * refresh control values, band groups and the focus banner on the message thread
          */
@@ -97,10 +95,6 @@ namespace zlaccessibility {
          */
         bool focusBoundaryControl(bool move_to_first);
 
-        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
-            return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
-        }
-
     private:
         PluginProcessor& p_ref_;
         zlgui::UIState& base_;
@@ -109,51 +103,46 @@ namespace zlaccessibility {
         NoPaintLookAndFeel no_paint_laf_;
         zlgui::attachment::ComponentUpdater updater_;
 
-        // top-level groups
         AccessibleGroup global_group_{"Global Controls"};
         AccessibleGroup bands_group_{"EQ Bands"};
         AccessibleMatchGroup match_group_;
         AccessibleGroup output_group_{"Output Controls"};
         AccessibleGroup analyzer_group_{"Analyzer and Display Controls"};
 
-        // global controls
-        juce::ComboBox filter_structure_box_;
+        AccessibleComboBox filter_structure_box_;
         AccessibleToggleButton bypass_button_;
         AccessibleToggleButton ext_side_button_;
         AccessibleToggleButton match_button_;
 
-        // band actions and active band groups
         juce::TextButton add_band_button_;
         juce::TextButton paste_band_button_;
         std::array<std::unique_ptr<AccessibleBandGroup>, zlp::kBandNum> band_groups_;
 
-        // output controls
         AccessibleSlider output_gain_slider_;
         AccessibleSlider gain_scale_slider_;
         AccessibleToggleButton static_gain_button_;
         AccessibleToggleButton loudness_match_button_;
         AccessibleToggleButton auto_gain_button_;
         AccessibleToggleButton phase_flip_button_;
-        juce::ComboBox output_stereo_box_;
+        AccessibleComboBox output_stereo_box_;
         AccessibleSlider lookahead_slider_;
 
-        // analyzer and display controls
         AccessibleToggleButton fft_pre_button_;
         AccessibleToggleButton fft_post_button_;
         AccessibleToggleButton fft_side_button_;
-        juce::ComboBox fft_speed_box_;
-        juce::ComboBox fft_slope_box_;
-        juce::ComboBox fft_smooth_type_box_;
-        juce::ComboBox fft_smooth_oct_box_;
-        juce::ComboBox fft_smooth_erb_box_;
+        AccessibleComboBox fft_speed_box_;
+        AccessibleComboBox fft_slope_box_;
+        AccessibleComboBox fft_smooth_type_box_;
+        AccessibleComboBox fft_smooth_oct_box_;
+        AccessibleComboBox fft_smooth_erb_box_;
         AccessibleToggleButton fft_freeze_button_;
-        juce::ComboBox fft_stereo_box_;
+        AccessibleComboBox fft_stereo_box_;
         AccessibleToggleButton collision_button_;
         AccessibleSlider collision_strength_slider_;
         AccessibleToggleButton value_display_button_;
         AccessibleToggleButton meter_display_button_;
         AccessibleToggleButton piano_roll_button_;
-        juce::ComboBox eq_max_db_box_;
+        AccessibleComboBox eq_max_db_box_;
 
         // destroy attachments before their controls
         zlgui::attachment::ComboBoxAttachment<true> filter_structure_attach_;
@@ -230,14 +219,30 @@ namespace zlaccessibility {
          */
         void pasteBand();
 
+        /**
+         * expose only the smoothing amount for the selected analyzer mode
+         */
         void syncSmoothBoxVisibility();
 
+        /**
+         * mirror the running loudness match without triggering its action
+         */
         void syncLoudnessMatchToggle();
 
+        /**
+         * display the focused control and its current value
+         * @param focused the keyboard focus owner, or nullptr to clear the banner
+         */
         void updateFocusBanner(juce::Component* focused);
 
+        /**
+         * @return the current graph scale in dB for band operations
+         */
         [[nodiscard]] float getCurrentMaxDB() const;
 
+        /**
+         * refresh solo controls when the shared solo selection changes
+         */
         void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) override;
 
         void globalFocusChanged(juce::Component* focused_component) override;

@@ -48,8 +48,8 @@ namespace zlpanel {
         juce::Label scale_label_;
 
         std::atomic<float>& scale_ref_;
+        zlgui::ValueStyle c_style_{};
         float c_scale_{1000.0};
-
         double c_gain_db_{1000.0};
 
         bool is_over_{false};
@@ -66,12 +66,6 @@ namespace zlpanel {
         zlgui::attachment::SliderAttachment<true> scale_attach_;
 
         void checkUpdate();
-
-        static std::string floatToStringSnprintf(const float value, const int precision = 1) {
-            char buffer[32];
-            snprintf(buffer, sizeof(buffer), "%.*f", precision, value);
-            return {buffer};
-        }
 
         void mouseDown(const juce::MouseEvent&) override;
 

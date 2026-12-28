@@ -40,21 +40,32 @@ namespace zlpanel {
 
         void resized() override;
 
+        void lookAndFeelChanged() override;
+
         /**
-         * share the panel's ranges, defaults and change handlers with keyboard controls
+         * @return the difference curve shift control in dB
          */
         juce::Slider& getShiftSlider() {
             return shift_slider_.getSlider();
         }
 
+        /**
+         * @return the difference curve scale, where 1 represents 100%
+         */
         juce::Slider& getScaleSlider() {
             return scale_slider_.getSlider();
         }
 
+        /**
+         * @return the difference curve tilt control in dB per octave
+         */
         juce::Slider& getTiltSlider() {
             return slope_slider_.getSlider();
         }
 
+        /**
+         * @return the gain limit selector used when fitting bands
+         */
         juce::ComboBox& getLimitBox() {
             return limit_combobox_.getBox();
         }
@@ -66,6 +77,9 @@ namespace zlpanel {
             return hasFit() && num_band_slider_.isEnabled() ? &num_band_slider_.getSlider() : nullptr;
         }
 
+        /**
+         * @return the selected target, which may still be updating in the analyzer
+         */
         [[nodiscard]] MatchFFTPanel::SideMode getTargetMode() const { return target_mode_; }
 
         /**
@@ -74,18 +88,30 @@ namespace zlpanel {
          */
         void setTargetMode(MatchFFTPanel::SideMode mode);
 
+        /**
+         * @return true while the analyzer is fitting bands
+         */
         [[nodiscard]] bool isFitting() const {
             return match_fft_panel_.getMatchPhase() == MatchFFTPanel::MatchPhase::kMatch;
         }
 
+        /**
+         * @return true while the analyzer is updating the selected target
+         */
         [[nodiscard]] bool isTargetUpdating() const {
             return match_fft_panel_.isTargetUpdating();
         }
 
+        /**
+         * @return true when the current difference curve is available for fitting
+         */
         [[nodiscard]] bool isDiffReady() const {
             return match_fft_panel_.isDiffReady();
         }
 
+        /**
+         * @return true while the panel shows a fit result
+         */
         [[nodiscard]] bool hasFit() const {
             return num_band_slider_.isVisible();
         }
@@ -96,6 +122,9 @@ namespace zlpanel {
          */
         bool startFit() const;
 
+        /**
+         * restart analysis and clear any fitted bands
+         */
         void resetMatch() const;
 
         /**
@@ -103,8 +132,16 @@ namespace zlpanel {
          */
         using PresetCallback = std::function<void(const juce::String&)>;
 
+        /**
+         * open the target preset save dialog
+         * @param on_complete optional callback for the result or cancellation message
+         */
         void saveToPreset(const PresetCallback& on_complete = {});
 
+        /**
+         * open the target preset chooser
+         * @param on_complete optional callback for the result or cancellation message
+         */
         void loadFromPreset(const PresetCallback& on_complete = {});
 
     private:

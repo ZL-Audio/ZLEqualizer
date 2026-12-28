@@ -23,27 +23,17 @@
 #include "accessible_value.hpp"
 
 namespace zlaccessibility {
-    namespace {
-        void layoutChildrenInGroup(juce::Component& group) {
-            const auto bounds = group.getLocalBounds();
-            if (bounds.isEmpty()) {
-                return;
-            }
-            for (int i = 0; i < group.getNumChildComponents(); ++i) {
-                if (auto* child = group.getChildComponent(i)) {
-                    child->setBounds(bounds);
-                }
-            }
-        }
-
 #if JUCE_WINDOWS
+    namespace {
+        /**
+         * @return true if the editor or its text overlay owns keyboard focus
+         */
         bool hasEditorFocus(const AccessibleLayer& layer) {
-            // include the sibling text overlay in the focus check
             const auto* editor = layer.getParentComponent();
             return layer.isShowing() && editor != nullptr && editor->hasKeyboardFocus(true);
         }
-#endif
     }
+#endif
 
     void announce(juce::Component& source, const juce::String& message,
                   const juce::AccessibilityHandler::AnnouncementPriority priority, std::function<bool()> is_current) {
@@ -65,7 +55,6 @@ namespace zlaccessibility {
             }
         };
 #if JUCE_WINDOWS
-        // recheck editor focus after pending focus events
         if (hasEditorFocus(*layer)) {
             juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AccessibleLayer>(layer), deliver]() {
                 if (safe != nullptr && hasEditorFocus(*safe)) {
@@ -80,16 +69,17 @@ namespace zlaccessibility {
 
     AccessibleLayer::AccessibleLayer(PluginProcessor& p, zlgui::UIState& base, AccessibleOverlayHost& overlay_host,
                                      zlpanel::MatchControlPanel& match_panel)
-        : p_ref_(p),
+        : AccessibleGroup("ZL Equalizer"),
+          p_ref_(p),
           base_(base),
           overlay_host_(overlay_host),
           match_group_(match_panel, overlay_host, [this]() {
               match_button_.setToggleState(false, juce::sendNotificationSync);
           }),
-          output_gain_slider_("Output Gain", UnitKind::kDecibels),
-          gain_scale_slider_("Gain Scale", UnitKind::kPercent),
-          lookahead_slider_("Lookahead", UnitKind::kMilliseconds),
-          collision_strength_slider_("Collision Strength", UnitKind::kNormalizedPercent),
+          output_gain_slider_("Output Gain", zlpanel::value_format::kOutputGain, UnitKind::kSignedDecibels),
+          gain_scale_slider_("Gain Scale", zlpanel::value_format::kGainScale, UnitKind::kPercent),
+          lookahead_slider_("Lookahead", zlpanel::value_format::kLookahead, UnitKind::kMilliseconds),
+          collision_strength_slider_("Collision Strength", zlpanel::value_format::kCollisionStrength, UnitKind::kNormalizedPercent),
           filter_structure_attach_(filter_structure_box_, p.parameters_, zlp::PFilterStructure::kID, updater_),
           bypass_attach_(bypass_button_, p.parameters_, zlp::PBypass::kID, updater_),
           ext_side_attach_(ext_side_button_, p.parameters_, zlp::PExtSide::kID, updater_,
@@ -119,11 +109,7 @@ namespace zlaccessibility {
           piano_roll_attach_(piano_roll_button_, p.parameters_NA_, zlstate::PPianoRollON::kID, updater_),
           eq_max_db_attach_(eq_max_db_box_, p.parameters_NA_, zlstate::PEQMaxDB::kID, updater_) {
         setLookAndFeel(&no_paint_laf_);
-        setInterceptsMouseClicks(false, false);
-        setFocusContainerType(FocusContainerType::focusContainer);
-        setTitle("ZL Equalizer");
 
-        // global controls
         setupComboBox(filter_structure_box_, "Filter Structure", zlp::PFilterStructure::kChoices, global_group_);
         setupToggle(bypass_button_, "Plugin Bypass", global_group_);
         setupToggle(ext_side_button_, "External Sidechain", global_group_);
@@ -154,13 +140,10 @@ namespace zlaccessibility {
         paste_band_button_.onClick = [this]() { pasteBand(); };
         addAndMakeVisible(bands_group_);
 
-        // output controls
         output_gain_slider_.setOverlayHost(&overlay_host_);
-        output_gain_slider_.setValueFormatter(formatSignedDecibels);
         output_group_.addAndMakeVisible(output_gain_slider_);
 
         gain_scale_slider_.setOverlayHost(&overlay_host_);
-        gain_scale_slider_.setValueFormatter(formatPercent);
         output_group_.addAndMakeVisible(gain_scale_slider_);
 
         setupToggle(static_gain_button_, "Static Gain Compensation", output_group_);
@@ -188,11 +171,9 @@ namespace zlaccessibility {
         setupComboBox(output_stereo_box_, "Output Stereo Mode", zlp::POutputStereo::kChoices, output_group_);
 
         lookahead_slider_.setOverlayHost(&overlay_host_);
-        lookahead_slider_.setValueFormatter(formatMilliseconds);
         output_group_.addAndMakeVisible(lookahead_slider_);
         addAndMakeVisible(output_group_);
 
-        // analyzer and display controls
         setupToggle(fft_pre_button_, "Pre-EQ Spectrum", analyzer_group_);
         setupToggle(fft_post_button_, "Post-EQ Spectrum", analyzer_group_);
         setupToggle(fft_side_button_, "Sidechain Spectrum", analyzer_group_);
@@ -209,7 +190,6 @@ namespace zlaccessibility {
         setupToggle(collision_button_, "Spectrum Collision", analyzer_group_);
 
         collision_strength_slider_.setOverlayHost(&overlay_host_);
-        collision_strength_slider_.setValueFormatter([](const double v) { return formatPercent(v * 100.0); });
         analyzer_group_.addAndMakeVisible(collision_strength_slider_);
 
         setupToggle(value_display_button_, "Value Display", analyzer_group_);
@@ -229,19 +209,6 @@ namespace zlaccessibility {
         base_.getSoloWholeIdxTree().removeListener(this);
         overlay_host_.setFocusBannerText({});
         setLookAndFeel(nullptr);
-    }
-
-    void AccessibleLayer::resized() {
-        const auto bounds = getLocalBounds();
-        if (bounds.isEmpty()) {
-            return;
-        }
-        const std::array<AccessibleGroup*, 5> groups{
-            &global_group_, &match_group_, &bands_group_, &output_group_, &analyzer_group_};
-        for (auto* group : groups) {
-            group->setBounds(bounds);
-            layoutChildrenInGroup(*group);
-        }
     }
 
     void AccessibleLayer::syncFromState() {
@@ -572,7 +539,7 @@ namespace zlaccessibility {
         juce::String control_text = focused->getTitle();
         if (auto* slider = dynamic_cast<AccessibleSlider*>(focused)) {
             control_text += ": " + slider->getFormattedValue();
-        } else if (auto* box = dynamic_cast<juce::ComboBox*>(focused)) {
+        } else if (auto* box = dynamic_cast<AccessibleComboBox*>(focused)) {
             control_text += ": " + box->getText();
         } else if (auto* toggle = dynamic_cast<juce::ToggleButton*>(focused)) {
             control_text += toggle->getToggleState() ? ": On" : ": Off";

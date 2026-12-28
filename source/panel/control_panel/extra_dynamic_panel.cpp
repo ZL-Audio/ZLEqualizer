@@ -8,6 +8,7 @@
 // You should have received a copy of the GNU Affero General Public License along with ZLEqualizer. If not, see <https://www.gnu.org/licenses/>.
 
 #include "extra_dynamic_panel.hpp"
+#include "../helper/value_format.hpp"
 
 namespace zlpanel {
     ExtraDynamicPanel::ExtraDynamicPanel(PluginProcessor& p,
@@ -43,6 +44,7 @@ namespace zlpanel {
         }
 
         base_.getPanelValueTree().addListener(this);
+        lookAndFeelChanged();
     }
 
     ExtraDynamicPanel::~ExtraDynamicPanel() {
@@ -56,6 +58,13 @@ namespace zlpanel {
 
     int ExtraDynamicPanel::getIdealWidth() const {
         return getDynamicPanelWidth(base_.gui.getFontSize());
+    }
+
+    void ExtraDynamicPanel::lookAndFeelChanged() {
+        const auto style = base_.gui.getValueStyle();
+        value_format::kRmsLength.applyTo(rms_length_slider_, style);
+        value_format::kRmsMix.applyTo(rms_mix_slider_, style);
+        value_format::kDynamicSmooth.applyTo(dyn_smooth_slider_, style);
     }
 
     void ExtraDynamicPanel::resized() {

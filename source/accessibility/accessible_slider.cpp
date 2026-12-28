@@ -12,6 +12,7 @@
 #include "accessible_slider.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "accessible_overlay_host.hpp"
@@ -95,8 +96,9 @@ namespace zlaccessibility {
         return false;
     }
 
-    AccessibleSlider::AccessibleSlider(const juce::String& title, const UnitKind unit_kind) :
-        unit_kind_(unit_kind),
+    AccessibleSlider::AccessibleSlider(const juce::String& title, const zlpanel::value_format::ValueFormat& format,
+                                       const UnitKind unit_kind) :
+        format_(format), unit_kind_(unit_kind),
         editor_key_interceptor_(*this) {
         setSliderStyle(juce::Slider::LinearHorizontal);
         setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
@@ -110,16 +112,8 @@ namespace zlaccessibility {
         closeTextEditor(false, false);
     }
 
-    void AccessibleSlider::setUnitKind(const UnitKind unit_kind) {
-        unit_kind_ = unit_kind;
-    }
-
     void AccessibleSlider::setOverlayHost(AccessibleOverlayHost* host) {
         overlay_host_ = host;
-    }
-
-    void AccessibleSlider::setValueFormatter(std::function<juce::String(double)> formatter) {
-        value_formatter_ = std::move(formatter);
     }
 
     void AccessibleSlider::setCustomStringParser(std::function<std::optional<double>(const std::string&)> parser) {
@@ -131,6 +125,9 @@ namespace zlaccessibility {
     }
 
     void AccessibleSlider::setValueWithGesture(const double value) {
+        if (!std::isfinite(value)) {
+            return;
+        }
         const auto new_value = getNormalisableRange().snapToLegalValue(value);
         if (!juce::approximatelyEqual(new_value, getValue())) {
             juce::Slider::ScopedDragNotification drag_notification{*this};
@@ -199,11 +196,12 @@ namespace zlaccessibility {
         return std::clamp(std::max(min_step, local_step), min_step, span);
     }
 
-    juce::String AccessibleSlider::getFormattedValue() {
-        if (value_formatter_) {
-            return value_formatter_(getValue());
-        }
-        return getTextFromValue(getValue());
+    juce::String AccessibleSlider::getFormattedValue() const {
+        return formatValue(getValue());
+    }
+
+    juce::String AccessibleSlider::formatValue(const double value) const {
+        return formatCompactValue(format_, unit_kind_, value);
     }
 
     bool AccessibleSlider::applyValidatedString(const juce::String& text) {
@@ -223,6 +221,10 @@ namespace zlaccessibility {
         }
         initial_editor_text_ = getFormattedValue();
         editor_ = std::make_unique<juce::TextEditor>();
+        // hide the unnamed viewport while keeping the editable field accessible
+        for (auto* child : editor_->getChildren()) {
+            child->setAccessible(false);
+        }
         editor_->setTitle(getTitle());
         editor_->setMultiLine(false);
         editor_->setReturnKeyStartsNewLine(false);
@@ -324,7 +326,6 @@ namespace zlaccessibility {
 
     void AccessibleSlider::attachAncestorWatchers() {
         detachAncestorWatchers();
-        // the overlay can stay visible when a slider group is hidden
         for (auto* comp = getParentComponent(); comp != nullptr; comp = comp->getParentComponent()) {
             comp->addComponentListener(this);
             watched_ancestors_.emplace_back(comp);
@@ -368,7 +369,6 @@ namespace zlaccessibility {
     }
 
     void AccessibleSlider::handleEditorTabKey(const bool move_to_next) {
-        // announce invalid input after moving focus
         const bool rejected = closeTextEditor(true, false, false, false);
         if (isShowing() && isEnabled()) {
             moveKeyboardFocusToSibling(move_to_next);
@@ -387,13 +387,13 @@ namespace zlaccessibility {
         }
         const bool editor_had_focus = editor_->hasKeyboardFocus(true);
         const auto text = editor_->getText();
-        // avoid rounding the value when the displayed text is unchanged
+        // preserve full precision when the displayed text is unchanged
         const auto unchanged = (text.trim() == initial_editor_text_.trim());
         auto old_editor = std::move(editor_);
         old_editor->removeListener(this);
         old_editor->removeKeyListener(&editor_key_interceptor_);
         detachAncestorWatchers();
-        // prevent automatic focus transfer when removing the editor
+        // prevent automatic focus transfer on removal
         old_editor->giveAwayKeyboardFocus();
         if (overlay_host_ != nullptr) {
             overlay_host_->unmountEditor(*old_editor);
