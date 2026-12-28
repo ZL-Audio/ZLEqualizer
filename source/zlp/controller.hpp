@@ -649,6 +649,10 @@ namespace zlp {
         bool c_agc_on_{false};
         double pre_square_sum_{1.};
         double c_agc_gain_linear_{1.};
+        // how far auto gain may push peaks above the recent input peak (+6 dB)
+        static constexpr double kAGCHeadroom = 2.0;
+        double agc_peak_{0.}, agc_peak_decay_{0.};
+        std::vector<double> agc_ceiling_{};
         // loudness matcher
         enum class LoudnessMatchState { kOff, kStarting, kOn };
         std::atomic<LoudnessMatchState> loudness_match_state_{LoudnessMatchState::kOff};
@@ -736,6 +740,10 @@ namespace zlp {
         void updateSoloFilter(zldsp::filter::FilterParameters paras);
 
         void updateSGC();
+
+        void updateAGCCeiling(std::array<double*, 2> main_pointers, size_t num_samples);
+
+        void clipToAGCCeiling(std::array<double*, 2> main_pointers, size_t num_samples) const;
 
         void updateOutputGain();
     };

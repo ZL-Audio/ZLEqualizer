@@ -251,6 +251,10 @@ namespace zlp {
         sgc_gain_.prepare(sample_rate, max_num_samples, 0.5);
         output_gain_.prepare(sample_rate, max_num_samples, 0.5);
 
+        agc_peak_ = 0.0;
+        agc_peak_decay_ = std::exp(-1.0 / (0.3 * sample_rate));
+        agc_ceiling_.resize(max_num_samples);
+
         delay_.prepare(sample_rate, max_num_samples, 2, 0.021);
 
         to_update_dynamic_.signal();
@@ -724,6 +728,7 @@ namespace zlp {
         const auto agc_on = agc_on_.load(std::memory_order::relaxed);
         if (c_agc_on_ != agc_on) {
             c_agc_on_ = agc_on;
+            agc_peak_ = 0.0;
             updateOutputGain();
         }
         c_phase_flip_on_ = phase_flip_on_.load(std::memory_order_relaxed);
@@ -790,6 +795,7 @@ namespace zlp {
                 pre_square_sum_ += zldsp::vector::sum_sqr(main_pointers[chan], num_samples);
             }
             pre_square_sum_ /= static_cast<double>(num_samples);
+            updateAGCCeiling(main_pointers, num_samples);
         }
         // keep the L/R input for the analyzer and reuse M/S across bands and passes
         auto& side_ms = side_ms_buffer_.channels;
@@ -847,9 +853,7 @@ namespace zlp {
         output_gain_.process(main_pointers, num_samples);
 
         if (c_agc_on_) {
-            for (size_t chan = 0; chan < 2; chan++) {
-                zldsp::vector::clamp(main_pointers[chan], -1.0, 1.0, num_samples);
-            }
+            clipToAGCCeiling(main_pointers, num_samples);
         }
 
         if (bypass || c_match_bypass_on_) {
@@ -1258,6 +1262,29 @@ namespace zlp {
         }
         c_sgc_gain_linear_ = zldsp::chore::decibelsToGain(sgc_gain_db);
         sgc_gain_.setGainLinear(c_sgc_gain_linear_);
+    }
+
+    void Controller::updateAGCCeiling(const std::array<double*, 2> main_pointers, const size_t num_samples) {
+        for (size_t i = 0; i < num_samples; ++i) {
+            const auto peak = std::max(std::abs(main_pointers[0][i]), std::abs(main_pointers[1][i]));
+            agc_peak_ *= agc_peak_decay_;
+            if (peak > agc_peak_ && std::isfinite(peak)) {
+                agc_peak_ = peak;
+            }
+            agc_ceiling_[i] = agc_peak_;
+        }
+    }
+
+    void Controller::clipToAGCCeiling(const std::array<double*, 2> main_pointers, const size_t num_samples) const {
+        // stop pops caused by an outdated auto gain; the ceiling is 0 dBFS or above the recent input peak,
+        // so that loud input and peaks that grow in the filters are not clipped
+        const auto scale = kAGCHeadroom * std::max(c_makeup_gain_linear_, 1.0);
+        for (size_t i = 0; i < num_samples; ++i) {
+            const auto ceiling = std::max(1.0, agc_ceiling_[i] * scale);
+            for (size_t chan = 0; chan < 2; ++chan) {
+                main_pointers[chan][i] = std::clamp(main_pointers[chan][i], -ceiling, ceiling);
+            }
+        }
     }
 
     void Controller::updateOutputGain() {
