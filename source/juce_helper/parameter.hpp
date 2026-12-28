@@ -13,11 +13,73 @@
 #include <atomic>
 #include <cstddef>
 #include <memory>
-#include <type_traits>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace zlp::juce_helper {
+namespace zljuce {
+    inline constexpr int kVersionHint = 1;
+
+    struct ParameterDefaults {
+        static constexpr bool kIsMeta = false;
+
+    protected:
+        template <class Attributes>
+        static auto getAttributes(const juce::String& name, const bool meta, const bool automatable) {
+            return Attributes{}.withLabel(name).withMeta(meta).withAutomatable(automatable);
+        }
+    };
+
+    template <class T, bool Automatable = true>
+    class FloatParameters : public ParameterDefaults {
+    public:
+        static const juce::RangedAudioParameter& getDefinition() {
+            static const juce::String name{T::kName};
+            static const juce::AudioParameterFloat definition{
+                {T::kID, kVersionHint}, name, T::kRange, T::kDefaultV,
+                getAttributes<juce::AudioParameterFloatAttributes>(name, T::kIsMeta, Automatable)
+            };
+            return definition;
+        }
+
+        inline static float convertTo01(const float x) {
+            return T::kRange.convertTo0to1(x);
+        }
+    };
+
+    template <class T, bool Automatable = true>
+    class BoolParameters : public ParameterDefaults {
+    public:
+        static const juce::RangedAudioParameter& getDefinition() {
+            static const juce::String name{T::kName};
+            static const juce::AudioParameterBool definition{
+                {T::kID, kVersionHint}, name, T::kDefaultV,
+                getAttributes<juce::AudioParameterBoolAttributes>(name, T::kIsMeta, Automatable)
+            };
+            return definition;
+        }
+
+        inline static float convertTo01(const bool x) {
+            return x ? 1.f : 0.f;
+        }
+    };
+
+    template <class T, bool Automatable = true>
+    class ChoiceParameters : public ParameterDefaults {
+    public:
+        static const juce::RangedAudioParameter& getDefinition() {
+            static const juce::String name{T::kName};
+            static const juce::AudioParameterChoice definition{
+                {T::kID, kVersionHint}, name, T::kChoices, T::kDefaultI,
+                getAttributes<juce::AudioParameterChoiceAttributes>(name, T::kIsMeta, Automatable)
+            };
+            return definition;
+        }
+
+        inline static float convertTo01(const int x) {
+            return static_cast<float>(x) / static_cast<float>(T::kChoices.size() - 1);
+        }
+    };
+
     /**
      * a parameter with its own normalized value and a shared JUCE definition
      * the definition must outlive the parameter
@@ -81,10 +143,20 @@ namespace zlp::juce_helper {
     };
 
     template <class T>
-    auto globalParameter() {
-        static_assert(std::is_lvalue_reference_v<decltype(T::getDefinition())>);
-        const auto& definition = T::getDefinition();
+    auto globalParameter(T& definition) {
         return std::make_unique<Parameter>(definition, definition.paramID, definition.name);
+    }
+
+    template <class T>
+    auto globalParameter() {
+        return globalParameter(T::getDefinition());
+    }
+
+    template <class... Parameters>
+    auto makeGlobalLayout() {
+        return juce::AudioProcessorValueTreeState::ParameterLayout{
+            globalParameter<Parameters>()...
+        };
     }
 
     /**

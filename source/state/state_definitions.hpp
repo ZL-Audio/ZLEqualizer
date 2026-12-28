@@ -9,10 +9,21 @@
 
 #pragma once
 
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "../juce_helper/parameter.hpp"
+
 namespace zlstate {
-    inline constexpr int kVersionHint = 1;
+    using zljuce::ChoiceParameters;
+    using zljuce::FloatParameters;
+    using zljuce::kVersionHint;
 
     struct MonoInputs {
         bool main{false};
@@ -25,96 +36,17 @@ namespace zlstate {
     inline constexpr size_t kBandNum = 24;
 #endif
 
-    // float
+    // non-automatable parameters
     template <class T>
-    class FloatParameters {
-    public:
-        static std::unique_ptr<juce::AudioParameterFloat> get(const bool automate = true) {
-            auto attributes = juce::AudioParameterFloatAttributes().withAutomatable(automate).withLabel(T::kName);
-            return std::make_unique<juce::AudioParameterFloat>(juce::ParameterID(T::kID, kVersionHint),
-                                                               T::kName, T::kRange, T::kDefaultV, attributes);
-        }
+    using NABoolParameters = zljuce::BoolParameters<T, false>;
 
-        static std::unique_ptr<juce::AudioParameterFloat> get(const std::string& suffix, const bool automate = true) {
-            auto attributes = juce::AudioParameterFloatAttributes().withAutomatable(automate).withLabel(T::kName);
-            return std::make_unique<juce::AudioParameterFloat>(juce::ParameterID(T::kID + suffix, kVersionHint),
-                                                               T::kName + suffix, T::kRange, T::kDefaultV, attributes);
-        }
-
-        static std::unique_ptr<juce::AudioParameterFloat> get(const std::string& suffix, const bool meta,
-                                                              const bool automate = true) {
-            auto attributes = juce::AudioParameterFloatAttributes().withAutomatable(automate).withLabel(T::kName).
-                withMeta(meta);
-            return std::make_unique<juce::AudioParameterFloat>(juce::ParameterID(T::kID + suffix, kVersionHint),
-                                                               T::kName + suffix, T::kRange, T::kDefaultV, attributes);
-        }
-
-        inline static float convertTo01(const float x) {
-            return T::kRange.convertTo0to1(x);
-        }
-    };
-
-    // bool
     template <class T>
-    class BoolParameters {
-    public:
-        static std::unique_ptr<juce::AudioParameterBool> get(bool automate = true) {
-            auto attributes = juce::AudioParameterBoolAttributes().withAutomatable(automate).withLabel(T::kName);
-            return std::make_unique<juce::AudioParameterBool>(juce::ParameterID(T::kID, kVersionHint),
-                                                              T::kName, T::kDefaultV, attributes);
-        }
+    using NAChoiceParameters = ChoiceParameters<T, false>;
 
-        static std::unique_ptr<juce::AudioParameterBool> get(const std::string& suffix, bool automate = true) {
-            auto attributes = juce::AudioParameterBoolAttributes().withAutomatable(automate).withLabel(T::kName);
-            return std::make_unique<juce::AudioParameterBool>(juce::ParameterID(T::kID + suffix, kVersionHint),
-                                                              T::kName + suffix, T::kDefaultV, attributes);
-        }
-
-        static std::unique_ptr<juce::AudioParameterBool> get(const std::string& suffix, const bool meta,
-                                                             const bool automate = true) {
-            auto attributes = juce::AudioParameterBoolAttributes().withAutomatable(automate).withLabel(T::kName).
-                withMeta(meta);
-            return std::make_unique<juce::AudioParameterBool>(juce::ParameterID(T::kID + suffix, kVersionHint),
-                                                              T::kName + suffix, T::kDefaultV, attributes);
-        }
-
-        inline static float convertTo01(const bool x) {
-            return x ? 1.f : 0.f;
-        }
-    };
-
-    // choice
     template <class T>
-    class ChoiceParameters {
-    public:
-        static std::unique_ptr<juce::AudioParameterChoice> get(const bool automate = true) {
-            auto attributes = juce::AudioParameterChoiceAttributes().withAutomatable(automate).withLabel(T::kName);
-            return std::make_unique<juce::AudioParameterChoice>(juce::ParameterID(T::kID, kVersionHint),
-                                                                T::kName, T::kChoices, T::kDefaultI, attributes);
-        }
+    using NAFloatParameters = FloatParameters<T, false>;
 
-        static std::unique_ptr<juce::AudioParameterChoice> get(const std::string& suffix, const bool automate = true) {
-            auto attributes = juce::AudioParameterChoiceAttributes().withAutomatable(automate).withLabel(T::kName);
-            return std::make_unique<juce::AudioParameterChoice>(juce::ParameterID(T::kID + suffix, kVersionHint),
-                                                                T::kName + suffix, T::kChoices, T::kDefaultI,
-                                                                attributes);
-        }
-
-        static std::unique_ptr<juce::AudioParameterChoice> get(const std::string& suffix, const bool meta,
-                                                               const bool automate = true) {
-            auto attributes = juce::AudioParameterChoiceAttributes().withAutomatable(automate).withLabel(T::kName).
-                withMeta(meta);
-            return std::make_unique<juce::AudioParameterChoice>(juce::ParameterID(T::kID + suffix, kVersionHint),
-                                                                T::kName + suffix, T::kChoices, T::kDefaultI,
-                                                                attributes);
-        }
-
-        inline static float convertTo01(const int x) {
-            return static_cast<float>(x) / static_cast<float>(T::kChoices.size() - 1);
-        }
-    };
-
-    class PEQMaxDB : public ChoiceParameters<PEQMaxDB> {
+    class PEQMaxDB : public NAChoiceParameters<PEQMaxDB> {
     public:
         static constexpr auto kID = "eq_max_db";
         static constexpr auto kName = "";
@@ -125,7 +57,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 1;
     };
 
-    class PFFTTopDB : public ChoiceParameters<PFFTTopDB> {
+    class PFFTTopDB : public NAChoiceParameters<PFFTTopDB> {
     public:
         static constexpr auto kID = "fft_top_db";
         static constexpr auto kName = "";
@@ -136,7 +68,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 1;
     };
 
-    class PFFTMinDB : public ChoiceParameters<PFFTMinDB> {
+    class PFFTMinDB : public NAChoiceParameters<PFFTMinDB> {
     public:
         static constexpr auto kID = "fft_min_db";
         static constexpr auto kName = "";
@@ -151,28 +83,28 @@ namespace zlstate {
         }
     };
 
-    class PFFTPreON : public BoolParameters<PFFTPreON> {
+    class PFFTPreON : public NABoolParameters<PFFTPreON> {
     public:
         static constexpr auto kID = "fft_pre_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = true;
     };
 
-    class PFFTPostON : public BoolParameters<PFFTPostON> {
+    class PFFTPostON : public NABoolParameters<PFFTPostON> {
     public:
         static constexpr auto kID = "fft_post_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = true;
     };
 
-    class PFFTSideON : public BoolParameters<PFFTSideON> {
+    class PFFTSideON : public NABoolParameters<PFFTSideON> {
     public:
         static constexpr auto kID = "fft_side_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = false;
     };
 
-    class PFFTSpeed : public ChoiceParameters<PFFTSpeed> {
+    class PFFTSpeed : public NAChoiceParameters<PFFTSpeed> {
     public:
         static constexpr auto kID = "fft_speed";
         static constexpr auto kName = "";
@@ -183,7 +115,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 2;
     };
 
-    class PFFTTilt : public ChoiceParameters<PFFTTilt> {
+    class PFFTTilt : public NAChoiceParameters<PFFTTilt> {
     public:
         static constexpr auto kID = "fft_tilt";
         static constexpr auto kName = "";
@@ -194,7 +126,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 3;
     };
 
-    class PFFTSmoothOCTValue : public ChoiceParameters<PFFTSmoothOCTValue> {
+    class PFFTSmoothOCTValue : public NAChoiceParameters<PFFTSmoothOCTValue> {
     public:
         static constexpr auto kID = "fft_smooth_oct_value";
         static constexpr auto kName = "";
@@ -206,7 +138,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 1;
     };
 
-    class PFFTSmoothERBValue : public ChoiceParameters<PFFTSmoothERBValue> {
+    class PFFTSmoothERBValue : public NAChoiceParameters<PFFTSmoothERBValue> {
     public:
         static constexpr auto kID = "fft_smooth_erb_value";
         static constexpr auto kName = "";
@@ -218,7 +150,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 1;
     };
 
-    class PFFTSmoothType : public ChoiceParameters<PFFTSmoothType> {
+    class PFFTSmoothType : public NAChoiceParameters<PFFTSmoothType> {
     public:
         static constexpr auto kID = "fft_smooth_type";
         static constexpr auto kName = "";
@@ -228,14 +160,14 @@ namespace zlstate {
         static constexpr int kDefaultI = 1;
     };
 
-    class PFFTFreezeON : public BoolParameters<PFFTFreezeON> {
+    class PFFTFreezeON : public NABoolParameters<PFFTFreezeON> {
     public:
         static constexpr auto kID = "fft_freeze_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = false;
     };
 
-    class PFFTStereo : public ChoiceParameters<PFFTStereo> {
+    class PFFTStereo : public NAChoiceParameters<PFFTStereo> {
     public:
         static constexpr auto kID = "fft_stereo";
         static constexpr auto kName = "";
@@ -245,14 +177,14 @@ namespace zlstate {
         static constexpr int kDefaultI = 0;
     };
 
-    class PCollisionON : public BoolParameters<PCollisionON> {
+    class PCollisionON : public NABoolParameters<PCollisionON> {
     public:
         static constexpr auto kID = "collision_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = false;
     };
 
-    class PCollisionStrength : public FloatParameters<PCollisionStrength> {
+    class PCollisionStrength : public NAFloatParameters<PCollisionStrength> {
     public:
         static constexpr auto kID = "collision_strength";
         static constexpr auto kName = "";
@@ -260,21 +192,21 @@ namespace zlstate {
         static constexpr auto kDefaultV = .5f;
     };
 
-    class PPianoRollON : public BoolParameters<PPianoRollON> {
+    class PPianoRollON : public NABoolParameters<PPianoRollON> {
     public:
         static constexpr auto kID = "piano_roll_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = false;
     };
 
-    class PValueDisplayON : public BoolParameters<PValueDisplayON> {
+    class PValueDisplayON : public NABoolParameters<PValueDisplayON> {
     public:
         static constexpr auto kID = "value_display_on";
         static constexpr auto kName = "";
         static constexpr auto kDefaultV = false;
     };
 
-    class PMeterDisplayON : public BoolParameters<PMeterDisplayON> {
+    class PMeterDisplayON : public NABoolParameters<PMeterDisplayON> {
     public:
         static constexpr auto kID = "meter_display_on";
         static constexpr auto kName = "";
@@ -282,16 +214,16 @@ namespace zlstate {
     };
 
     inline juce::AudioProcessorValueTreeState::ParameterLayout getNAParameterLayout() {
-        juce::AudioProcessorValueTreeState::ParameterLayout layout;
-        layout.add(PEQMaxDB::get(), PFFTTopDB::get(), PFFTMinDB::get(),
-                   PFFTPreON::get(), PFFTPostON::get(), PFFTSideON::get(),
-                   PFFTSmoothOCTValue::get(), PFFTSmoothERBValue::get(),PFFTSmoothType::get(),
-                   PFFTSpeed::get(), PFFTTilt::get(),
-                   PFFTFreezeON::get(), PFFTStereo::get(), PCollisionON::get(), PCollisionStrength::get(),
-                   PPianoRollON::get(), PValueDisplayON::get(), PMeterDisplayON::get());
-        return layout;
+        return zljuce::makeGlobalLayout<
+            PEQMaxDB, PFFTTopDB, PFFTMinDB,
+            PFFTPreON, PFFTPostON, PFFTSideON,
+            PFFTSmoothOCTValue, PFFTSmoothERBValue, PFFTSmoothType,
+            PFFTSpeed, PFFTTilt, PFFTFreezeON, PFFTStereo,
+            PCollisionON, PCollisionStrength,
+            PPianoRollON, PValueDisplayON, PMeterDisplayON>();
     }
 
+    // editor preferences
     class PWindowW : public FloatParameters<PWindowW> {
     public:
         static constexpr auto kID = "window_w";
@@ -477,7 +409,9 @@ namespace zlstate {
         static constexpr auto kID = "fft_quality";
         static constexpr auto kName = "";
         inline static const auto kChoices = juce::StringArray{"Normal", "High"};
+
         enum { kNormal, kHigh };
+
         static constexpr int kDefaultI = kNormal;
     };
 
@@ -502,7 +436,9 @@ namespace zlstate {
         static constexpr auto kID = "combobox_alignment";
         static constexpr auto kName = "";
         inline static const auto kChoices = juce::StringArray{"Left", "Center", "Right"};
+
         enum { kLeft, kCenter, kRight };
+
         static constexpr int kDefaultI = kCenter;
     };
 
@@ -579,7 +515,7 @@ namespace zlstate {
         static constexpr int kDefaultI = 5;
     };
 
-    class PCurveDBScale0: public FloatParameters<PCurveDBScale0> {
+    class PCurveDBScale0 : public FloatParameters<PCurveDBScale0> {
     public:
         static constexpr auto kID = "curve_db0";
         static constexpr auto kName = "";
@@ -717,26 +653,6 @@ namespace zlstate {
         static constexpr int kDefaultI = 3;
     };
 
-    inline void addOneColour(juce::AudioProcessorValueTreeState::ParameterLayout& layout,
-                             const std::string& suffix = "",
-                             const int red = 0, const int green = 0, const int blue = 0,
-                             const bool add_opacity = false, const float opacity = 1.f) {
-        layout.add(std::make_unique<juce::AudioParameterInt>(
-                       juce::ParameterID(suffix + "_r", kVersionHint), "",
-                       0, 255, red),
-                   std::make_unique<juce::AudioParameterInt>(
-                       juce::ParameterID(suffix + "_g", kVersionHint), "",
-                       0, 255, green),
-                   std::make_unique<juce::AudioParameterInt>(
-                       juce::ParameterID(suffix + "_b", kVersionHint), "",
-                       0, 255, blue));
-        if (add_opacity) {
-            layout.add(std::make_unique<juce::AudioParameterFloat>(
-                juce::ParameterID(suffix + "_o", kVersionHint), "",
-                juce::NormalisableRange<float>(0.f, 1.f, .01f), opacity));
-        }
-    }
-
     inline constexpr std::array<std::string_view, 9> kColourNames{
         "text", "background",
         "shadow", "glow",
@@ -763,36 +679,52 @@ namespace zlstate {
         ColourDefaultSetting{255, 0, 0, true, 1.f},
     };
 
-    inline juce::AudioProcessorValueTreeState::ParameterLayout getStateParameterLayout() {
-        juce::AudioProcessorValueTreeState::ParameterLayout layout;
-        layout.add(PWindowW::get(), PWindowH::get(), PUIStyle::get(), PValueStyle::get(), PWindowSizeFix::get(),
-                   PFontMode::get(), PFontScale::get(), PStaticFontSize::get(),
-                   PWheelSensitivity::get(), PWheelFineSensitivity::get(), PWheelShiftReverse::get(),
-                   PSliderSensitivity::get(), PSliderFineSensitivity::get(),
-                   PDraggerSensitivity::get(), PDraggerFineSensitivity::get(),
-                   PWheelComboboxSensitivity::get(),
-                   PRotaryStyle::get(),
-                   PSliderDoubleClickFunc::get(),
-                   PTargetRefreshSpeed::get(),
-                   PFFTQuality::get(), PFFTExtraTilt::get(), PFFTExtraSpeed::get(),
-                   PComboboxAlignment::get(),
-                   PSingleEQCurveThickness::get(), PSumEQCurveThickness::get(),
-                   PTooltipLang::get(),
-                   PCurveDBScale0::get(), PCurveDBScale1::get(), PCurveDBScale2::get());
+    namespace detail {
+        template <size_t Index>
+        inline void addOneColour(juce::AudioProcessorValueTreeState::ParameterLayout& layout) {
+            using zljuce::globalParameter;
+            constexpr auto defaults = kColourDefaults[Index];
+            const auto id = [](const char* suffix) {
+                return juce::ParameterID(std::string(kColourNames[Index]) + suffix, kVersionHint);
+            };
+            static const juce::AudioParameterInt red{id("_r"), "", 0, 255, defaults.r};
+            static const juce::AudioParameterInt green{id("_g"), "", 0, 255, defaults.g};
+            static const juce::AudioParameterInt blue{id("_b"), "", 0, 255, defaults.b};
+            layout.add(globalParameter(red), globalParameter(green), globalParameter(blue));
 
-        for (size_t i = 0; i < kColourNames.size(); ++i) {
-            const auto& name = kColourNames[i];
-            const auto& dv = kColourDefaults[i];
-            addOneColour(layout, std::string(name), dv.r, dv.g, dv.b, dv.has_opacity, dv.opacity);
+            if constexpr (defaults.has_opacity) {
+                static const juce::AudioParameterFloat opacity{
+                    id("_o"), "", juce::NormalisableRange<float>(0.f, 1.f, .01f), defaults.opacity
+                };
+                layout.add(globalParameter(opacity));
+            }
         }
+    }
 
-        layout.add(PColourMap1Idx::get(), PColourMap2Idx::get(),
-                   PEnterSoloMouse::get(), PEnterSoloKey::get(),
-                   PExitSoloMouse::get(), PExitSoloKey::get(),
-                   PRightClickMenuMouse::get(), PRightClickMenuKey::get(),
-                   PToggleDynamicMouse::get(), PToggleDynamicKey::get(),
-                   PToggleBypassMouse::get(), PToggleBypassKey::get(),
-                   PDeleteBandMouse::get(), PDeleteBandKey::get());
+    inline juce::AudioProcessorValueTreeState::ParameterLayout getStateParameterLayout() {
+        auto layout = zljuce::makeGlobalLayout<
+            PWindowW, PWindowH, PUIStyle, PValueStyle, PWindowSizeFix,
+            PFontMode, PFontScale, PStaticFontSize,
+            PWheelSensitivity, PWheelFineSensitivity, PWheelShiftReverse,
+            PSliderSensitivity, PSliderFineSensitivity,
+            PDraggerSensitivity, PDraggerFineSensitivity, PWheelComboboxSensitivity,
+            PRotaryStyle, PSliderDoubleClickFunc, PTargetRefreshSpeed,
+            PFFTQuality, PFFTExtraTilt, PFFTExtraSpeed,
+            PComboboxAlignment, PSingleEQCurveThickness, PSumEQCurveThickness, PTooltipLang,
+            PCurveDBScale0, PCurveDBScale1, PCurveDBScale2>();
+
+        [&layout]<size_t... Indices>(std::index_sequence<Indices...>) {
+            (detail::addOneColour<Indices>(layout), ...);
+        }(std::make_index_sequence<kColourNames.size()>{});
+
+        using zljuce::globalParameter;
+        layout.add(globalParameter<PColourMap1Idx>(), globalParameter<PColourMap2Idx>(),
+                   globalParameter<PEnterSoloMouse>(), globalParameter<PEnterSoloKey>(),
+                   globalParameter<PExitSoloMouse>(), globalParameter<PExitSoloKey>(),
+                   globalParameter<PRightClickMenuMouse>(), globalParameter<PRightClickMenuKey>(),
+                   globalParameter<PToggleDynamicMouse>(), globalParameter<PToggleDynamicKey>(),
+                   globalParameter<PToggleBypassMouse>(), globalParameter<PToggleBypassKey>(),
+                   globalParameter<PDeleteBandMouse>(), globalParameter<PDeleteBandKey>());
         return layout;
     }
 }

@@ -12,11 +12,17 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "../juce_helper/parameter.hpp"
+
 namespace zlp {
-    inline constexpr int kVersionHint = 1;
+    using zljuce::BoolParameters;
+    using zljuce::ChoiceParameters;
+    using zljuce::FloatParameters;
+    using zljuce::kVersionHint;
 
 #ifdef ZL_EQ_BAND_NUM
     inline constexpr size_t kBandNum = ZL_EQ_BAND_NUM;
@@ -78,61 +84,6 @@ namespace zlp {
         result_range.interval = x_interval;
         return result_range;
     }
-
-    struct ParameterDefaults {
-        static constexpr bool kIsMeta = false;
-    };
-
-    template <class T>
-    class FloatParameters : public ParameterDefaults {
-    public:
-        static const juce::RangedAudioParameter& getDefinition() {
-            static const juce::String name{T::kName};
-            static const juce::AudioParameterFloat definition{
-                {T::kID, kVersionHint}, name, T::kRange, T::kDefaultV,
-                juce::AudioParameterFloatAttributes{}.withLabel(name).withMeta(T::kIsMeta)
-            };
-            return definition;
-        }
-
-        inline static float convertTo01(const float x) {
-            return T::kRange.convertTo0to1(x);
-        }
-    };
-
-    template <class T>
-    class BoolParameters : public ParameterDefaults {
-    public:
-        static const juce::RangedAudioParameter& getDefinition() {
-            static const juce::String name{T::kName};
-            static const juce::AudioParameterBool definition{
-                {T::kID, kVersionHint}, name, T::kDefaultV,
-                juce::AudioParameterBoolAttributes{}.withLabel(name).withMeta(T::kIsMeta)
-            };
-            return definition;
-        }
-
-        inline static float convertTo01(const bool x) {
-            return x ? 1.f : 0.f;
-        }
-    };
-
-    template <class T>
-    class ChoiceParameters : public ParameterDefaults {
-    public:
-        static const juce::RangedAudioParameter& getDefinition() {
-            static const juce::String name{T::kName};
-            static const juce::AudioParameterChoice definition{
-                {T::kID, kVersionHint}, name, T::kChoices, T::kDefaultI,
-                juce::AudioParameterChoiceAttributes{}.withLabel(name).withMeta(T::kIsMeta)
-            };
-            return definition;
-        }
-
-        inline static float convertTo01(const int x) {
-            return static_cast<float>(x) / static_cast<float>(T::kChoices.size() - 1);
-        }
-    };
 
     // global parameters
     class PFilterStructure : public ChoiceParameters<PFilterStructure> {
@@ -494,5 +445,40 @@ namespace zlp {
         static constexpr auto kDefaultV = 100.f;
     };
 
-    juce::AudioProcessorValueTreeState::ParameterLayout getParameterLayout();
+    namespace detail {
+        using Group = juce::AudioProcessorParameterGroup;
+
+        template <class... Parameters>
+        inline auto makeGlobalGroup() {
+            return std::make_unique<Group>("global", "Global", " / ",
+                                           zljuce::globalParameter<Parameters>()...);
+        }
+
+        template <class... Parameters>
+        inline auto makeBandGroup(const size_t index) {
+            const zljuce::IndexedParameters<kBandNum> parameters{index};
+            const auto suffix = juce::String(index);
+            return std::make_unique<Group>("band" + suffix, "Band " + suffix, " / ",
+                                           parameters.make<Parameters>()...);
+        }
+    }
+
+    inline juce::AudioProcessorValueTreeState::ParameterLayout getParameterLayout() {
+        juce::AudioProcessorValueTreeState::ParameterLayout layout;
+        layout.add(detail::makeGlobalGroup<
+            PFilterStructure, PExtSide, PBypass, POutputGain, PGainScale,
+            PAutoGain, PStaticGain, PPhaseFlip, PLookahead, POutputStereo>());
+
+        for (size_t i = 0; i < kBandNum; ++i) {
+            layout.add(detail::makeBandGroup<
+                PFilterStatus, PFilterType, POrder, PLRMode, PFreq, PGain, PTargetGain, PQ,
+                PDynamicON, PDynamicBypass, PThresholdReference, PThresholdMode,
+                PAbsoluteThreshold, PRelativeThreshold, PAutoThresholdOffset,
+                PKneeW, PAutoKneeScale, PAttack, PRelease,
+                PSideLRMode, PSideLink, PDynamicRMSLength, PDynamicRMSMix, PDynamicSmooth,
+                PSideFilterType, PSideOrder, PSideFreq, PSideQ,
+                PPassScaleON, PPassScaleV>(i));
+        }
+        return layout;
+    }
 }

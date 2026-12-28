@@ -10,7 +10,7 @@
 #pragma once
 
 #include "controller.hpp"
-#include "juce_helper/para_updater.hpp"
+#include "../juce_helper/para_updater.hpp"
 
 namespace zlp {
     class FilterAttach final : private juce::AudioProcessorValueTreeState::Listener {
@@ -34,9 +34,9 @@ namespace zlp {
 
         std::atomic<float>& side_link_;
 
-        juce_helper::ParaUpdater side_filter_type_updater_;
-        juce_helper::ParaUpdater side_freq_updater_;
-        juce_helper::ParaUpdater side_Q_updater_;
+        zljuce::ParaUpdater side_filter_type_updater_;
+        zljuce::ParaUpdater side_freq_updater_;
+        zljuce::ParaUpdater side_Q_updater_;
 
         static constexpr std::array kIDs{
             PFilterStatus::kID, PFilterType::kID, POrder::kID, PLRMode::kID,

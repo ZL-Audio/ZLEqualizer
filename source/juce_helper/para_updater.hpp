@@ -10,9 +10,11 @@
 #pragma once
 
 #include <atomic>
+#include <string>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace zlp::juce_helper {
+namespace zljuce {
     /**
      * update a parameter on the message thread
      */
