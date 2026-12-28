@@ -210,6 +210,12 @@ namespace zlp {
         parallel_scratch_.prepare(max_num_samples);
         pre_main_buffer_.prepare(max_num_samples);
         solo_buffer_.prepare(max_num_samples);
+        transition_input_.prepare(max_num_samples);
+        transition_previous_.prepare(max_num_samples);
+        for (auto& transition : transitions_) {
+            transition.prepare(sample_rate, max_num_samples);
+        }
+        allow_transitions_ = false;
 
         for (size_t i = 0; i < kBandNum; ++i) {
             updateFilterParameters(i);
@@ -333,6 +339,7 @@ namespace zlp {
         if (updateLatency(c_active_fir_, delay_.getDelayInSamples())) {
             triggerAsyncUpdate();
         }
+        allow_transitions_ = true;
     }
 
     void Controller::prepareUIStatus() {
@@ -343,6 +350,7 @@ namespace zlp {
     void Controller::prepareStatus() {
         const auto requested_structure = filter_structure_.load(std::memory_order::relaxed);
         to_update_correction_indices_ = false;
+        bool structure_changed = false;
         if (c_filter_structure_ != requested_structure) {
             FIREngine* next_fir = nullptr;
             FIRDesigners* next_designers = nullptr;
@@ -359,6 +367,10 @@ namespace zlp {
             if (can_switch) {
                 // cache active filter structure and ready FIR pointers
                 c_filter_structure_ = requested_structure;
+                structure_changed = true;
+                for (auto& transition : transitions_) {
+                    transition.cancel();
+                }
                 c_active_fir_ = next_fir;
                 c_res_designers_ = next_designers;
                 if (c_active_fir_ != nullptr) {
@@ -373,7 +385,8 @@ namespace zlp {
             // cache total not off indices
             not_off_total_.clear();
             for (size_t i = 0; i < kBandNum; ++i) {
-                c_filter_status_[i] = filter_status_[i].load(std::memory_order::relaxed);
+                c_filter_status_[i] = switchFilterStatus(
+                    i, filter_status_[i].load(std::memory_order::relaxed), structure_changed);
                 if (c_filter_status_[i] != FilterStatus::kOff) {
                     not_off_total_.emplace_back(i);
                 }
@@ -397,17 +410,61 @@ namespace zlp {
         }
     }
 
-    void Controller::updateFilterParameters(const size_t i) {
-        filter_paras_[i] = emptys_[i].getParas();
-        c_scales_[i] = scales_[i].load(std::memory_order::relaxed);
+    FilterStatus Controller::switchFilterStatus(const size_t i, const FilterStatus status,
+                                                const bool structure_changed) {
+        const auto previous = c_filter_status_[i];
+        // after a structure change, the filters of the new structure hold no usable state to fade from
+        if (previous == status || !allow_transitions_ || structure_changed) {
+            return status;
+        }
+        // finish the current fade before switching again
+        const bool is_fading = transitions_[i].isActive();
+        // keep a band that is switched off until it is faded out
+        const bool is_leaving = previous == FilterStatus::kOn && status == FilterStatus::kOff;
+        if (is_fading || is_leaving) {
+            to_update_status_.signal();
+            to_update_.signal();
+        }
+        if (is_fading) {
+            return previous;
+        }
+        if (previous == FilterStatus::kOn) {
+            startTransition(i);
+        } else if (status == FilterStatus::kOn) {
+            transitions_[i].start();
+        }
+        return is_leaving ? FilterStatus::kBypass : status;
+    }
+
+    void Controller::startTransition(const size_t i) {
+        auto& transition = transitions_[i];
+        const bool is_dynamic = c_dynamic_on_[i];
+        if (zldsp::filter::isScaledPass(filter_paras_[i].filter_type)) {
+            transition.start(scaled_pass_filters_[i]);
+        } else if (c_filter_structure_ == kSVF) {
+            transition.start(svf_filters_[i].getFilter(), is_dynamic);
+        } else if (c_filter_structure_ == kParallel) {
+            transition.start(parallel_filters_[i].getFilter(), is_dynamic);
+        } else {
+            transition.start(tdf_filters_[i].getFilter(), is_dynamic);
+        }
+    }
+
+    zldsp::filter::FilterParameters Controller::getFilterParameters(const size_t i) const {
+        auto paras = emptys_[i].getParas();
         if (pass_scale_on_[i].load(std::memory_order::relaxed)) {
-            auto& filter_type = filter_paras_[i].filter_type;
-            if (filter_type == zldsp::filter::kLowPass) {
-                filter_type = zldsp::filter::kScaledLowPass;
-            } else if (filter_type == zldsp::filter::kHighPass) {
-                filter_type = zldsp::filter::kScaledHighPass;
+            if (paras.filter_type == zldsp::filter::kLowPass) {
+                paras.filter_type = zldsp::filter::kScaledLowPass;
+            } else if (paras.filter_type == zldsp::filter::kHighPass) {
+                paras.filter_type = zldsp::filter::kScaledHighPass;
             }
         }
+        return paras;
+    }
+
+    void Controller::updateFilterParameters(const size_t i) {
+        filter_paras_[i] = getFilterParameters(i);
+        c_scales_[i] = scales_[i].load(std::memory_order::relaxed);
     }
 
     void Controller::updateSideFilterParameters(const size_t i) {
@@ -424,6 +481,26 @@ namespace zlp {
         // update not-off filters
         bool to_update_sgc = update_lrms && c_sgc_on_;
         for (const size_t& i : not_off_total_) {
+            // take the flag before reading the parameters to avoid missing a concurrent change
+            const bool updated = empty_update_flags_[i].check();
+            const auto next_paras = getFilterParameters(i);
+            const bool layout_changed = next_paras.filter_type != filter_paras_[i].filter_type
+                || next_paras.order != filter_paras_[i].order;
+            // a band that is just switched on is still silent and takes its new layout at once
+            const bool is_starting = transitions_[i].isStartingFromDry();
+            if (updated && layout_changed && !is_starting && allow_transitions_ && !structure_changed
+                && c_filter_status_[i] == FilterStatus::kOn) {
+                if (transitions_[i].isActive()) {
+                    // keep the changes until the current fade is finished
+                    empty_update_flags_[i].signal();
+                    to_update_.signal();
+                    if (update_lrms) {
+                        to_update_lrms_.signal();
+                    }
+                    continue;
+                }
+                startTransition(i);
+            }
             const bool reset = to_reset_band_[i].check();
             const auto previous_mode = c_lrms_[i];
             if (update_lrms) {
@@ -431,9 +508,14 @@ namespace zlp {
             }
             const bool main_mode_changed = c_lrms_[i] != previous_mode;
             const bool reset_main = reset || structure_changed || main_mode_changed;
-            if (empty_update_flags_[i].check() || reset_main) {
+            if (main_mode_changed && !is_starting) {
+                // the previous filter ran on another channel
+                transitions_[i].cancel();
+            }
+            if (updated || reset_main) {
                 const auto filter_type = filter_paras_[i].filter_type;
-                updateFilterParameters(i);
+                filter_paras_[i] = next_paras;
+                c_scales_[i] = scales_[i].load(std::memory_order::relaxed);
                 if (c_sgc_on_) {
                     to_update_sgc = true;
                     sgc_values_[i] = zldsp::filter::getGainCompensation(filter_paras_[i]);
@@ -890,6 +972,10 @@ namespace zlp {
             }
         }
 
+        for (const size_t& i : not_off_total_) {
+            transitions_[i].advance(num_samples);
+        }
+
         if (c_active_fir_ != nullptr) {
             processCorrections(c_active_fir_->fir, main_pointers, num_samples,
                                bypass || c_match_bypass_on_ || solo_on);
@@ -983,43 +1069,79 @@ namespace zlp {
                                               const SideInputs& side_inputs, const size_t num_samples) {
         constexpr bool kIsParallel = should_check_parallel && should_be_parallel;
         for (const size_t& i : not_off_indices_[lrms_idx]) {
-            if constexpr (should_check_parallel) {
-                const bool is_parallel = !zldsp::filter::isScaledPass(filter_paras_[i].filter_type)
-                    && dynamic_filters[i].getShouldBeParallel();
-                if (is_parallel != should_be_parallel) {
-                    continue;
+            const auto process_band = [&] {
+                if constexpr (should_check_parallel) {
+                    const bool is_parallel = !zldsp::filter::isScaledPass(filter_paras_[i].filter_type)
+                        && dynamic_filters[i].getShouldBeParallel();
+                    if (is_parallel != should_be_parallel) {
+                        return;
+                    }
                 }
-            }
-            const auto side_pointers = side_inputs[c_side_lrms_[i]];
-            if (c_filter_status_[i] == kBypass) {
-                if (c_dynamic_on_[i]) {
-                    const auto& params = dynamic_parameters_[i];
-                    if (params.bypass.load(std::memory_order::relaxed)) {
-                        processOneBandDynamic<true, true, true, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
+                const auto side_pointers = side_inputs[c_side_lrms_[i]];
+                if (c_filter_status_[i] == kBypass) {
+                    if (c_dynamic_on_[i]) {
+                        const auto& params = dynamic_parameters_[i];
+                        if (params.bypass.load(std::memory_order::relaxed)) {
+                            processOneBandDynamic<true, true, true, kIsParallel>(
+                                dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
+                        } else {
+                            processOneBandDynamic<true, true, false, kIsParallel>(
+                                dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
+                        }
                     } else {
-                        processOneBandDynamic<true, true, false, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
+                        processOneBandDynamic<true, false, false, kIsParallel>(
+                            dynamic_filters, i, dry_pointers, main_pointers, {}, num_samples);
                     }
                 } else {
-                    processOneBandDynamic<true, false, false, kIsParallel>(
-                        dynamic_filters, i, dry_pointers, main_pointers, {}, num_samples);
+                    if (c_dynamic_on_[i]) {
+                        const auto& params = dynamic_parameters_[i];
+                        if (params.bypass.load(std::memory_order::relaxed)) {
+                            processOneBandDynamic<false, true, true, kIsParallel>(
+                                dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
+                        } else {
+                            processOneBandDynamic<false, true, false, kIsParallel>(
+                                dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
+                        }
+                    } else {
+                        processOneBandDynamic<false, false, false, kIsParallel>(
+                            dynamic_filters, i, dry_pointers, main_pointers, {}, num_samples);
+                    }
                 }
+            };
+            if (transitions_[i].isActive()) {
+                processTransition<kIsParallel>(i, dry_pointers, main_pointers, num_samples, process_band);
             } else {
-                if (c_dynamic_on_[i]) {
-                    const auto& params = dynamic_parameters_[i];
-                    if (params.bypass.load(std::memory_order::relaxed)) {
-                        processOneBandDynamic<false, true, true, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
-                    } else {
-                        processOneBandDynamic<false, true, false, kIsParallel>(
-                            dynamic_filters, i, dry_pointers, main_pointers, side_pointers, num_samples);
-                    }
-                } else {
-                    processOneBandDynamic<false, false, false, kIsParallel>(
-                        dynamic_filters, i, dry_pointers, main_pointers, {}, num_samples);
+                process_band();
+            }
+        }
+    }
+
+    template <bool is_parallel, typename ProcessBand>
+    void Controller::processTransition(const size_t i, const std::span<double*> dry_pointers,
+                                       const std::span<double*> main_pointers, const size_t num_samples,
+                                       ProcessBand&& process_band) {
+        auto& transition = transitions_[i];
+        const auto input = std::span{transition_input_.channels}.first(main_pointers.size());
+        const auto previous = std::span{transition_previous_.channels}.first(main_pointers.size());
+        for (size_t chan = 0; chan < main_pointers.size(); ++chan) {
+            zldsp::vector::copy(input[chan], main_pointers[chan], num_samples);
+        }
+        bool has_previous = false;
+        if (transition.isParallel() == is_parallel) {
+            const auto source = is_parallel ? dry_pointers : main_pointers;
+            for (size_t chan = 0; chan < main_pointers.size(); ++chan) {
+                zldsp::vector::copy(previous[chan], source[chan], num_samples);
+            }
+            has_previous = transition.processPrevious(previous, num_samples);
+            if (has_previous && !is_parallel) {
+                for (size_t chan = 0; chan < main_pointers.size(); ++chan) {
+                    zldsp::vector::sub(previous[chan], input[chan], num_samples);
                 }
             }
+        }
+        process_band();
+        for (size_t chan = 0; chan < main_pointers.size(); ++chan) {
+            transition.mix(main_pointers[chan], input[chan], has_previous ? previous[chan] : nullptr, num_samples);
         }
     }
 

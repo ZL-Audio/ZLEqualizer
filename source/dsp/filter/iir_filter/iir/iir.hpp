@@ -34,6 +34,10 @@ namespace zldsp::filter {
 
         virtual ~IIR() = default;
 
+        IIR(const IIR&) = default;
+
+        IIR& operator=(const IIR&) = default;
+
         virtual void reset() = 0;
 
         virtual void prepare(double sample_rate, size_t num_channels, size_t max_num_samples) = 0;

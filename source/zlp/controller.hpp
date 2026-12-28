@@ -29,6 +29,7 @@
 #include "../dsp/filter/fir_filter/zero_correction/zero_calculator.hpp"
 
 #include "stereo_fir_processor.hpp"
+#include "band_transition.hpp"
 
 #include "../dsp/analyzer/analyzer_base/analyzer_sender_base.hpp"
 #include "../dsp/splitter/inplace_ms_splitter.hpp"
@@ -428,6 +429,10 @@ namespace zlp {
             }(std::make_index_sequence<std::tuple_size_v<decltype(dynamic_side_handlers_)>>());
         // standalone scaled low/high-pass filters shared across all filter structures
         std::array<zldsp::filter::ScaledPass<double>, kBandNum> scaled_pass_filters_{};
+        // fades after switching a band or changing its type/order
+        std::array<BandTransition<kFilterSize>, kBandNum> transitions_{};
+        // apply the first state after prepare() immediately
+        bool allow_transitions_{false};
         // shared audio buffers
         struct StereoBuffer {
             std::array<double*, 2> channels{};
@@ -450,6 +455,7 @@ namespace zlp {
         };
 
         StereoBuffer parallel_dry_{}, parallel_scratch_{};
+        StereoBuffer transition_input_{}, transition_previous_{};
         StereoBuffer side_ms_buffer_{}, side_buffer_{}, pre_main_buffer_{}, solo_buffer_{};
         using SideInputs = std::array<std::span<double*>, 5>;
         // side-chain filters
@@ -686,6 +692,12 @@ namespace zlp {
 
         void prepareLRMS();
 
+        FilterStatus switchFilterStatus(size_t i, FilterStatus status, bool structure_changed);
+
+        void startTransition(size_t i);
+
+        [[nodiscard]] zldsp::filter::FilterParameters getFilterParameters(size_t i) const;
+
         void updateFilterParameters(size_t i);
 
         void updateSideFilterParameters(size_t i);
@@ -728,6 +740,10 @@ namespace zlp {
                                    std::span<double*> main_pointers,
                                    std::span<double*> side_pointers,
                                    size_t num_samples);
+
+        template <bool is_parallel, typename ProcessBand>
+        void processTransition(size_t i, std::span<double*> dry_pointers, std::span<double*> main_pointers,
+                               size_t num_samples, ProcessBand&& process_band);
 
         void processCorrections(StereoFIRProcessor<double>& processor, std::span<double*> main_pointers,
                                 size_t num_samples, bool bypass);
