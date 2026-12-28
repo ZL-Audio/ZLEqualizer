@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <functional>
+#include <numbers>
 
 namespace zlp {
     namespace {
@@ -784,12 +785,17 @@ namespace zlp {
         if (c_loudness_matcher_on_) {
             loudness_matcher_.processPre(main_pointers, num_samples);
         }
+        double agc_ceiling{1.0};
         if (c_agc_on_) {
             pre_square_sum_ = 0.0;
+            double pre_peak{0.0};
             for (size_t chan = 0; chan < 2; chan++) {
                 pre_square_sum_ += zldsp::vector::sum_sqr(main_pointers[chan], num_samples);
+                pre_peak = std::max(pre_peak, zldsp::vector::max_abs_of(main_pointers[chan], num_samples));
             }
             pre_square_sum_ /= static_cast<double>(num_samples);
+            // allow output peaks up to 3 dB above the input peak, and always up to 0 dBFS
+            agc_ceiling = std::max(1.0, pre_peak * std::numbers::sqrt2);
         }
         // keep the L/R input for the analyzer and reuse M/S across bands and passes
         auto& side_ms = side_ms_buffer_.channels;
@@ -848,7 +854,7 @@ namespace zlp {
 
         if (c_agc_on_) {
             for (size_t chan = 0; chan < 2; chan++) {
-                zldsp::vector::clamp(main_pointers[chan], -1.0, 1.0, num_samples);
+                zldsp::vector::clamp(main_pointers[chan], -agc_ceiling, agc_ceiling, num_samples);
             }
         }
 
