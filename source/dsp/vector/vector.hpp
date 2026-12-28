@@ -14,6 +14,7 @@
 #include "vector_transform/vector_sub.hpp"
 #include "vector_transform/vector_multiply.hpp"
 #include "vector_transform/vector_clamp.hpp"
+#include "vector_transform/vector_replace_non_finite.hpp"
 #include "vector_transform/vector_mag_to_db.hpp"
 #include "vector_transform/vector_flip.hpp"
 #include "vector_transform/vector_log.hpp"

@@ -749,6 +749,11 @@ namespace zlp {
         if (!isPrepared()) {
             return;
         }
+        // filters, detectors and meters are recursive and would keep a single non-finite sample forever
+        for (size_t chan = 0; chan < 2; ++chan) {
+            zldsp::vector::replace_non_finite(main_pointers[chan], num_samples);
+            zldsp::vector::replace_non_finite(side_pointers[chan], num_samples);
+        }
         prepareBuffer();
         if (c_delay_on_) {
             delay_.process(main_pointers, num_samples);
