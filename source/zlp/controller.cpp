@@ -250,6 +250,8 @@ namespace zlp {
 
         loudness_matcher_.prepare(sample_rate, 2);
         sgc_gain_.prepare(sample_rate, max_num_samples, 0.5);
+        agc_ceiling_.prepare(sample_rate, 0.010);
+        agc_ceiling_.setCurrentAndTarget(1.0);
         output_gain_.prepare(sample_rate, max_num_samples, 0.5);
 
         delay_.prepare(sample_rate, max_num_samples, 2, 0.021);
@@ -725,6 +727,7 @@ namespace zlp {
         const auto agc_on = agc_on_.load(std::memory_order::relaxed);
         if (c_agc_on_ != agc_on) {
             c_agc_on_ = agc_on;
+            agc_ceiling_.setCurrentAndTarget(1.0);
             updateOutputGain();
         }
         c_phase_flip_on_ = phase_flip_on_.load(std::memory_order_relaxed);
@@ -785,17 +788,14 @@ namespace zlp {
         if (c_loudness_matcher_on_) {
             loudness_matcher_.processPre(main_pointers, num_samples);
         }
-        double agc_ceiling{1.0};
+        double pre_peak{0.0};
         if (c_agc_on_) {
             pre_square_sum_ = 0.0;
-            double pre_peak{0.0};
             for (size_t chan = 0; chan < 2; chan++) {
                 pre_square_sum_ += zldsp::vector::sum_sqr(main_pointers[chan], num_samples);
                 pre_peak = std::max(pre_peak, zldsp::vector::max_abs_of(main_pointers[chan], num_samples));
             }
             pre_square_sum_ /= static_cast<double>(num_samples);
-            // allow output peaks up to 3 dB above the input peak, and always up to 0 dBFS
-            agc_ceiling = std::max(1.0, pre_peak * std::numbers::sqrt2);
         }
         // keep the L/R input for the analyzer and reuse M/S across bands and passes
         auto& side_ms = side_ms_buffer_.channels;
@@ -853,9 +853,7 @@ namespace zlp {
         output_gain_.process(main_pointers, num_samples);
 
         if (c_agc_on_) {
-            for (size_t chan = 0; chan < 2; chan++) {
-                zldsp::vector::clamp(main_pointers[chan], -agc_ceiling, agc_ceiling, num_samples);
-            }
+            applyAGCCeiling(main_pointers[0], main_pointers[1], num_samples, pre_peak);
         }
 
         if (bypass || c_match_bypass_on_) {
@@ -1061,7 +1059,8 @@ namespace zlp {
         return std::min(level, 0.0);
     }
 
-    void Controller::processAutoThreshold(const size_t i, const std::span<double*> side_pointers, const size_t num_samples) {
+    void Controller::processAutoThreshold(const size_t i, const std::span<double*> side_pointers,
+                                          const size_t num_samples) {
         auto& state = auto_threshold_states_[i];
         auto& window = state.window;
         const bool relative = c_dynamic_th_relative_[i];
@@ -1182,7 +1181,8 @@ namespace zlp {
             using FuncType = void (*)(StereoFIRProcessor<double>&, std::span<double*>, size_t, bool);
             static constexpr FuncType table[] = {
                 [](StereoFIRProcessor<double>& p, std::span<double*> m, size_t n, bool b) {
-                    p.template process<(Is & 16) != 0, (Is & 8) != 0, (Is & 4) != 0, (Is & 2) != 0, (Is & 1) != 0>(m, n, b);
+                    p.template process<(Is & 16) != 0, (Is & 8) != 0, (Is & 4) != 0, (Is & 2) != 0, (Is & 1) != 0>(
+                        m, n, b);
                 }...
             };
             table[correction_indices_.mask](processor, main_pointers, num_samples, bypass);
@@ -1272,5 +1272,26 @@ namespace zlp {
             total *= c_agc_gain_linear_;
         }
         output_gain_.setGainLinear(std::clamp(total, 1e-3, 1e3));
+    }
+
+    void Controller::applyAGCCeiling(double* HWY_RESTRICT left, double* HWY_RESTRICT right,
+                                     const size_t num_samples, const double pre_peak) {
+        // target 3 dB above the input peak with a floor of 0 dBFS
+        const auto target = std::max(1.0, pre_peak * std::numbers::sqrt2);
+        if (target >= agc_ceiling_.getCurrent()) {
+            agc_ceiling_.setCurrentAndTarget(target);
+        } else {
+            agc_ceiling_.setTarget(target);
+        }
+        if (agc_ceiling_.isSmoothing()) {
+            for (size_t i = 0; i < num_samples; ++i) {
+                const auto ceiling = agc_ceiling_.getNext();
+                left[i] = std::clamp(left[i], -ceiling, ceiling);
+                right[i] = std::clamp(right[i], -ceiling, ceiling);
+            }
+        } else {
+            zldsp::vector::clamp(left, -target, target, num_samples);
+            zldsp::vector::clamp(right, -target, target, num_samples);
+        }
     }
 }

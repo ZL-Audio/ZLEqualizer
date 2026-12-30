@@ -34,6 +34,7 @@
 #include "../dsp/splitter/inplace_ms_splitter.hpp"
 #include "../dsp/histogram/histogram.hpp"
 
+#include "../dsp/chore/smoothed_value.hpp"
 #include "../dsp/loudness/lufs_matcher.hpp"
 #include "../dsp/gain/gain.hpp"
 
@@ -53,7 +54,8 @@ namespace zlp {
     }
 
     class Controller final : private juce::AsyncUpdater {
-        static_assert(ZL_ENABLE_FILTER_SCALED_PASS != 0, "zlp::Controller requires ZL_ENABLE_FILTER_SCALED_PASS to be enabled.");
+        static_assert(
+            ZL_ENABLE_FILTER_SCALED_PASS != 0, "zlp::Controller requires ZL_ENABLE_FILTER_SCALED_PASS to be enabled.");
 
     public:
         static constexpr size_t kFilterSize = 16;
@@ -428,6 +430,7 @@ namespace zlp {
             }(std::make_index_sequence<std::tuple_size_v<decltype(dynamic_side_handlers_)>>());
         // standalone scaled low/high-pass filters shared across all filter structures
         std::array<zldsp::filter::ScaledPass<double>, kBandNum> scaled_pass_filters_{};
+
         // shared audio buffers
         struct StereoBuffer {
             std::array<double*, 2> channels{};
@@ -456,6 +459,7 @@ namespace zlp {
         std::array<zldsp::filter::TDF<double, kFilterSize / 2>, kBandNum> side_filters_{};
         // bands whose FIR correction needs updating
         std::array<bool, kBandNum> res_update_flags_{};
+
         // correction indices for stereo/l/r/m/s
         struct CorrectionIndices {
             std::vector<size_t> all{};
@@ -509,9 +513,9 @@ namespace zlp {
             StereoFIRProcessor<double> fir;
 
             FIREngine(std::unique_ptr<zldsp::filter::CorrectionCalculator<kBandNum, kFilterSize>> calc,
-                      const size_t default_fft_order, const size_t start_idx)
-                : calculator(std::move(calc)),
-                  fir(fft, default_fft_order, start_idx) {
+                      const size_t default_fft_order, const size_t start_idx) :
+                calculator(std::move(calc)),
+                fir(fft, default_fft_order, start_idx) {
             }
 
             void prepare(const double sample_rate) {
@@ -538,7 +542,9 @@ namespace zlp {
         std::mutex prepare_mutex_{};
         double prepared_sample_rate_{0.0};
         size_t prepared_max_num_samples_{0};
+
         enum class LatencyPublishState { kIdle, kPublishing, kPending };
+
         std::atomic<LatencyPublishState> latency_publish_state_{LatencyPublishState::kIdle};
         // total FIR and lookahead latency in samples
         std::atomic<int> latency_samples_{0};
@@ -580,6 +586,7 @@ namespace zlp {
         // dynamic auto-threshold
         static constexpr double kMinAutoKnee = 5.0;
         static constexpr double kInvalidThreshold = std::numeric_limits<double>::quiet_NaN();
+
         struct AutoThresholdState {
             struct Window {
                 size_t num_samples{};
@@ -611,6 +618,7 @@ namespace zlp {
         static constexpr size_t kAnalyzerStreamNum = 3;
         zldsp::analyzer::AnalyzerSenderBase<double, kAnalyzerStreamNum> analyzer_sender_{};
         std::atomic<bool> analyzer_initialized_{false};
+
         // solo related
         struct SoloState {
             bool on{false}, side{false};
@@ -649,8 +657,11 @@ namespace zlp {
         bool c_agc_on_{false};
         double pre_square_sum_{1.};
         double c_agc_gain_linear_{1.};
+        zldsp::chore::SmoothedValue<double, zldsp::chore::kFixMul> agc_ceiling_{1.0};
+
         // loudness matcher
         enum class LoudnessMatchState { kOff, kStarting, kOn };
+
         std::atomic<LoudnessMatchState> loudness_match_state_{LoudnessMatchState::kOff};
         bool c_loudness_matcher_on_{false};
         zldsp::loudness::LUFSMatcher<double> loudness_matcher_{true};
@@ -738,6 +749,9 @@ namespace zlp {
         void updateSGC();
 
         void updateOutputGain();
+
+        void applyAGCCeiling(double* HWY_RESTRICT left, double* HWY_RESTRICT right,
+                             size_t num_samples, double pre_peak);
     };
 
     extern template void Controller::process<true>(std::array<double*, 2>, std::array<double*, 2>, size_t);
