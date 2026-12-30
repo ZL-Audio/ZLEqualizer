@@ -31,7 +31,8 @@ namespace zldsp::vector {
     }
 
     template <typename F>
-    HWY_INLINE void fma(F* HWY_RESTRICT out, F* HWY_RESTRICT in, const F to_mul, const F to_add, const size_t size) {
+    HWY_INLINE void fma(F* HWY_RESTRICT out, const F* HWY_RESTRICT in,
+                        const F to_mul, const F to_add, const size_t size) {
         static constexpr hn::ScalableTag<F> d;
         static constexpr size_t lanes = hn::MaxLanes(d);
         const auto v_mul = hn::Set(d, to_mul);

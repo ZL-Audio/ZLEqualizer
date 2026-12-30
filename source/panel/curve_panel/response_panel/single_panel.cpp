@@ -16,7 +16,6 @@ namespace zlpanel {
         p_ref_(p), base_(base),
         not_off_indices_(not_off_indices) {
         juce::ignoreUnused(p_ref_);
-        temp_db_.resize(kNumPoints);
         setInterceptsMouseClicks(false, false);
     }
 
@@ -102,8 +101,7 @@ namespace zlpanel {
                           const zlp::FilterStatus filter_status,
                           const bool to_update_base, const bool to_update_target,
                           std::span<float> xs, const float k, const float b,
-                          zldsp::vector::aligned_vector<float>& base_mag,
-                          zldsp::vector::aligned_vector<float>& target_mag,
+                          ResponseCurve& base_mag, ResponseCurve& target_mag,
                           const float center_x, const float center_mag, const float button_mag,
                           const float base_left_x, const float base_right_x,
                           const bool to_update_side, const float left_x, const float right_x,

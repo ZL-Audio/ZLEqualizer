@@ -14,6 +14,7 @@
 #include "../../../PluginProcessor.hpp"
 #include "../../helper/helper.hpp"
 #include "../../multilingual/tooltip_helper.hpp"
+#include "response_curve.hpp"
 
 namespace zlpanel {
     class SinglePanel final : public juce::Component {
@@ -32,11 +33,15 @@ namespace zlpanel {
                                 bool is_dynamic_on,
                                 bool is_same_stereo);
 
+        /**
+         * publish the requested paths and markers for one band on the response thread
+         * base_mag and target_mag are in decibels, center_mag and button_mag are in pixels
+         */
         void run(size_t band,
                  zlp::FilterStatus filter_status,
                  bool to_update_base, bool to_update_target,
                  std::span<float> xs, float k, float b,
-                 zldsp::vector::aligned_vector<float>& base_mag, zldsp::vector::aligned_vector<float>& target_mag,
+                 ResponseCurve& base_mag, ResponseCurve& target_mag,
                  float center_x, float center_mag, float button_mag,
                  float base_left_x, float base_right_x,
                  bool to_update_side,
@@ -45,7 +50,6 @@ namespace zlpanel {
                  bool is_first_order = false);
 
     private:
-        static constexpr size_t kNumPoints = 400;
         static constexpr float kFillingAlpha = .125f;
         static constexpr float kDynamicFillingAlpha = .33333f;
         static constexpr float kNotSelectedAlphaMultiplier = .75f;
@@ -81,7 +85,7 @@ namespace zlpanel {
 
         float curve_thickness_{0.f};
 
-        zldsp::vector::aligned_vector<float> temp_db_{};
+        ResponseCurve temp_db_{};
 
         template <bool thick = false>
         void drawBand(juce::Graphics& g, size_t band);

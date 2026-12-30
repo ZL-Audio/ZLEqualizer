@@ -14,6 +14,7 @@
 #include "../../../PluginProcessor.hpp"
 #include "../../helper/helper.hpp"
 #include "../../multilingual/tooltip_helper.hpp"
+#include "response_curve.hpp"
 
 namespace zlpanel {
     class SumPanel final : public juce::Component {
@@ -28,13 +29,20 @@ namespace zlpanel {
 
         void updateDrawingParas(int lr, bool is_same_stereo);
 
-        void run(size_t lr, bool to_update, bool is_not_off,
-                 std::span<size_t> on_indices,
-                 std::span<float> xs, float k, float b,
-                 std::array<zldsp::vector::aligned_vector<float>, zlp::kBandNum>& dynamic_mags);
+        /**
+         * publish the summed path for one channel group on the response thread
+         * @param lr channel group index
+         * @param filter_status on if any band is active, otherwise bypassed or off
+         * @param xs horizontal position of each frequency in pixels
+         * @param k vertical scale in pixels per decibel
+         * @param b vertical position of unity gain in pixels
+         * @param static_db cached sum of the static bands in decibels
+         * @param dynamic_powers squared magnitudes of the active dynamic bands
+         */
+        void run(size_t lr, zlp::FilterStatus filter_status, std::span<const float> xs, float k, float b,
+                 const ResponseCurve& static_db, std::span<const ResponseCurve> dynamic_powers);
 
     private:
-        static constexpr size_t kNumPoints = 400;
         static constexpr float kDiffStereoAlphaMultiplier = .25f;
 
         PluginProcessor& p_ref_;
@@ -42,11 +50,11 @@ namespace zlpanel {
 
         std::array<TriBuffer<juce::Path>, 5> paths_{};
 
-        std::array<bool, zlp::kBandNum> is_same_stereo_{};
+        std::array<bool, 5> is_same_stereo_{};
 
         float curve_thickness_{0.f};
 
-        zldsp::vector::aligned_vector<float> temp_db_{};
+        ResponseCurve temp_db_{};
 
         void lookAndFeelChanged() override;
     };
